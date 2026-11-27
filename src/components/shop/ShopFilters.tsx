@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { SlidersHorizontal, X } from "lucide-react";
+import { ChevronDown, SlidersHorizontal, X } from "lucide-react";
 import type { Product } from "@/types/product";
 import { CATEGORIES, categoryLabel } from "@/lib/categories";
 import { SIZE_OPTIONS } from "@/lib/sizes";
@@ -69,93 +69,168 @@ function FilterGroups({
   onToggleColor,
   onChangePrice,
 }: FilterGroupsProps) {
+  const [openGroups, setOpenGroups] = useState<string[]>([]);
+  const [sizesOpen, setSizesOpen] = useState(false);
+  const [priceOpen, setPriceOpen] = useState(false);
+
+  useEffect(() => {
+    setOpenGroups((current) => {
+      const next = new Set(current);
+      colorGroups.forEach((group) => {
+        const hasSelection = selectedColors.some(
+          (selection) =>
+            selection.category === group.id ||
+            (selection.category === "" &&
+              group.colors.some((color) => color.name === selection.name))
+        );
+        if (hasSelection || colorGroups.length === 1) next.add(group.id);
+      });
+      return [...next].filter((id) => colorGroups.some((group) => group.id === id));
+    });
+  }, [colorGroups, selectedColors]);
+
+  useEffect(() => {
+    if (selectedSizes.length > 0) setSizesOpen(true);
+  }, [selectedSizes.length]);
+
+  useEffect(() => {
+    if (priceRange) setPriceOpen(true);
+  }, [priceRange]);
+
+  const toggleGroup = (id: string) => {
+    setOpenGroups((current) =>
+      current.includes(id) ? current.filter((groupId) => groupId !== id) : [...current, id]
+    );
+  };
+
   return (
     <div className="space-y-6">
       {sizes.length > 0 && (
         <section>
-          <p className="text-[10px] uppercase tracking-wider2 text-muted-foreground">Talla</p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {sizes.map(({ name, available }) => {
-              const active = selectedSizes.includes(name);
-              return (
-                <button
-                  key={name}
-                  type="button"
-                  onClick={() => onToggleSize(name)}
-                  aria-pressed={active}
-                  disabled={!available}
-                  title={available ? undefined : "Sin stock"}
-                  className={chipClass(active, !available)}
-                >
-                  {name}
-                </button>
-              );
-            })}
-          </div>
+          <button
+            type="button"
+            onClick={() => setSizesOpen((open) => !open)}
+            aria-expanded={sizesOpen}
+            aria-controls="size-filter-group"
+            className="flex w-full items-center justify-between gap-2 text-[10px] uppercase tracking-wider2 text-muted-foreground transition hover:text-foreground"
+          >
+            <span>Talla</span>
+            <ChevronDown
+              className={`h-3.5 w-3.5 shrink-0 transition-transform ${sizesOpen ? "rotate-180" : ""}`}
+            />
+          </button>
+          {sizesOpen ? (
+            <div id="size-filter-group" className="mt-2 flex flex-wrap gap-2">
+              {sizes.map(({ name, available }) => {
+                const active = selectedSizes.includes(name);
+                return (
+                  <button
+                    key={name}
+                    type="button"
+                    onClick={() => onToggleSize(name)}
+                    aria-pressed={active}
+                    disabled={!available}
+                    title={available ? undefined : "Sin stock"}
+                    className={chipClass(active, !available)}
+                  >
+                    {name}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
         </section>
       )}
 
       {colorGroups.length > 0 && (
         <section>
           <p className="text-[10px] uppercase tracking-wider2 text-muted-foreground">Color</p>
-          <div className="mt-2 space-y-3">
-            {colorGroups.map((group) => (
-              <div key={group.id}>
-                {colorGroups.length > 1 && (
-                  <p className="mb-1.5 text-[9px] uppercase tracking-wider2 text-muted-foreground/80">
-                    {group.label}
-                  </p>
-                )}
-                <div className="flex flex-wrap gap-2">
-                  {group.colors.map((color) => {
-                    const active = selectedColors.some(
-                      (selection) =>
-                        selection.name === color.name &&
-                        (selection.category === "" || selection.category === group.id)
-                    );
-                    return (
-                      <button
-                        key={`${group.id}-${color.name}`}
-                        type="button"
-                        onClick={() => onToggleColor(group.id, color.name)}
-                        aria-pressed={active}
-                        disabled={!color.available}
-                        title={color.available ? undefined : "Sin stock"}
-                        className={chipClass(active, !color.available)}
-                      >
-                        <span
-                          className="h-3 w-3 rounded-full border border-primary/20"
-                          style={{ backgroundColor: color.hex }}
-                        />
-                        {color.name}
-                      </button>
-                    );
-                  })}
+          <div className="mt-2 space-y-2">
+            {colorGroups.map((group) => {
+              const isOpen = openGroups.includes(group.id);
+              const colorsId = `color-group-${group.id}`;
+              return (
+                <div key={group.id} className="border-b border-primary/10 pb-2 last:border-0 last:pb-0">
+                  {colorGroups.length > 1 ? (
+                    <button
+                      type="button"
+                      onClick={() => toggleGroup(group.id)}
+                      aria-expanded={isOpen}
+                      aria-controls={colorsId}
+                      className="flex w-full items-center justify-between gap-2 py-1 text-[9px] uppercase tracking-wider2 text-muted-foreground/80 transition hover:text-foreground"
+                    >
+                      <span>{group.label}</span>
+                      <ChevronDown
+                        className={`h-3.5 w-3.5 shrink-0 transition-transform ${isOpen ? "rotate-180" : ""}`}
+                      />
+                    </button>
+                  ) : null}
+                  {colorGroups.length === 1 || isOpen ? (
+                    <div id={colorsId} className="mt-1.5 flex flex-wrap gap-2">
+                      {group.colors.map((color) => {
+                        const active = selectedColors.some(
+                          (selection) =>
+                            selection.name === color.name &&
+                            (selection.category === "" || selection.category === group.id)
+                        );
+                        return (
+                          <button
+                            key={`${group.id}-${color.name}`}
+                            type="button"
+                            onClick={() => onToggleColor(group.id, color.name)}
+                            aria-pressed={active}
+                            disabled={!color.available}
+                            title={color.available ? undefined : "Sin stock"}
+                            className={chipClass(active, !color.available)}
+                          >
+                            <span
+                              className="h-3 w-3 rounded-full border border-primary/20"
+                              style={{ backgroundColor: color.hex }}
+                            />
+                            {color.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
 
       <section>
-        <p className="text-[10px] uppercase tracking-wider2 text-muted-foreground">Precio</p>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {PRICE_RANGES.map((range) => {
-            const active = priceRange === range.id;
-            return (
-              <button
-                key={range.id}
-                type="button"
-                onClick={() => onChangePrice(range.id)}
-                aria-pressed={active}
-                className={chipClass(active)}
-              >
-                {range.label}
-              </button>
-            );
-          })}
-        </div>
+        <button
+          type="button"
+          onClick={() => setPriceOpen((open) => !open)}
+          aria-expanded={priceOpen}
+          aria-controls="price-filter-group"
+          className="flex w-full items-center justify-between gap-2 text-[10px] uppercase tracking-wider2 text-muted-foreground transition hover:text-foreground"
+        >
+          <span>Precio</span>
+          <ChevronDown
+            className={`h-3.5 w-3.5 shrink-0 transition-transform ${priceOpen ? "rotate-180" : ""}`}
+          />
+        </button>
+        {priceOpen ? (
+          <div id="price-filter-group" className="mt-2 flex flex-wrap gap-2">
+            {PRICE_RANGES.map((range) => {
+              const active = priceRange === range.id;
+              return (
+                <button
+                  key={range.id}
+                  type="button"
+                  onClick={() => onChangePrice(range.id)}
+                  aria-pressed={active}
+                  className={chipClass(active)}
+                >
+                  {range.label}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
       </section>
     </div>
   );
