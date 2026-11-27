@@ -60,6 +60,7 @@ export interface Product {
    */
   spinEnabled?: boolean;
   featured?: boolean;
+  bestSeller?: boolean;
   isNew?: boolean;
   /**
    * Si es `false` el producto es un borrador: no aparece en la tienda, ni en la

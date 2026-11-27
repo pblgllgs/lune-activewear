@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { CSSProperties } from "react";
 import { cn } from "@/lib/utils";
 
 interface ImageWithFallbackProps {
@@ -6,6 +7,7 @@ interface ImageWithFallbackProps {
   alt: string;
   className?: string;
   fallbackClassName?: string;
+  style?: CSSProperties;
   /** Marca la imagen como crítica para LCP (hero, ficha de producto). */
   priority?: boolean;
 }
@@ -16,6 +18,7 @@ export function ImageWithFallback({
   alt,
   className,
   fallbackClassName,
+  style,
   priority = false,
 }: ImageWithFallbackProps) {
   const [failed, setFailed] = useState(false);
@@ -45,6 +48,7 @@ export function ImageWithFallback({
       decoding="async"
       onError={() => setFailed(true)}
       className={className}
+      style={style}
     />
   );
 }

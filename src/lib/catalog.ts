@@ -341,6 +341,7 @@ export function normalizeProduct(id: string, data: Record<string, unknown>): Pro
     spinByColor: normalizeSpinByColor(data.spinByColor),
     spinEnabled: typeof data.spinEnabled === "boolean" ? data.spinEnabled : undefined,
     featured: Boolean(data.featured),
+    bestSeller: Boolean(data.bestSeller),
     isNew: Boolean(data.isNew),
     // Sin el campo se considera publicado (catálogo anterior a los borradores).
     published: data.published === undefined ? true : Boolean(data.published),

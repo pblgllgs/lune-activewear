@@ -19,6 +19,7 @@ import {
   Tag,
   Truck,
   X,
+  ZoomIn,
 } from "lucide-react";
 import { getProduct, getProducts } from "@/lib/catalog";
 import { categoryLabel } from "@/lib/categories";
@@ -94,6 +95,12 @@ export default function ProductDetail() {
   const [reviewPhotos, setReviewPhotos] = useState<{ file: File; preview: string }[]>([]);
   const [verifiedOrderId, setVerifiedOrderId] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<string | null>(null);
+  const [productLightbox, setProductLightbox] = useState<number | null>(null);
+  const [imageZoom, setImageZoom] = useState<{ x: number; y: number; active: boolean }>({
+    x: 50,
+    y: 50,
+    active: false,
+  });
   const [showSpin, setShowSpin] = useState(false);
   const touchX = useRef<number | null>(null);
   const reviewPhotosRef = useRef(reviewPhotos);
@@ -243,6 +250,33 @@ export default function ProductDetail() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [lightbox]);
+
+  // Lightbox de producto: navegación con teclado y bloqueo de scroll.
+  useEffect(() => {
+    if (productLightbox === null) return;
+    const imageCount = product?.images?.length ?? 0;
+    if (imageCount === 0) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setProductLightbox(null);
+      if (event.key === "ArrowLeft")
+        setProductLightbox((current) =>
+          current === null ? null : (current - 1 + imageCount) % imageCount
+        );
+      if (event.key === "ArrowRight")
+        setProductLightbox((current) => (current === null ? null : (current + 1) % imageCount));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [productLightbox, product?.images?.length]);
+
+  useEffect(() => {
+    setImageZoom({ x: 50, y: 50, active: false });
+  }, [index, showSpin]);
 
   /**
    * El carrusel muestra todas las fotos del producto. Al elegir una foto se
@@ -605,7 +639,9 @@ export default function ProductDetail() {
         {/* Galería */}
         <div className="min-w-0">
           <div
-            className="relative aspect-[4/5] touch-pan-y overflow-hidden rounded-xl bg-secondary"
+            className={`relative aspect-[4/5] touch-pan-y overflow-hidden rounded-xl bg-secondary ${
+              showSpin ? "" : "cursor-zoom-in"
+            }`}
             onTouchStart={(event) => {
               if (showSpin) return;
               touchX.current = event.touches[0]?.clientX ?? null;
@@ -620,6 +656,20 @@ export default function ProductDetail() {
                 else prev();
               }
             }}
+            onMouseEnter={() => {
+              if (!showSpin) setImageZoom((z) => ({ ...z, active: true }));
+            }}
+            onMouseLeave={() => setImageZoom({ x: 50, y: 50, active: false })}
+            onMouseMove={(event) => {
+              if (showSpin) return;
+              const rect = event.currentTarget.getBoundingClientRect();
+              const x = ((event.clientX - rect.left) / rect.width) * 100;
+              const y = ((event.clientY - rect.top) / rect.height) * 100;
+              setImageZoom({ x, y, active: true });
+            }}
+            onClick={() => {
+              if (!showSpin && images.length > 0) setProductLightbox(index);
+            }}
           >
             {showSpin && spin ? (
               <ProductSpin
@@ -629,12 +679,24 @@ export default function ProductDetail() {
                 className="h-full w-full"
               />
             ) : (
-              <ImageWithFallback
-                src={currentImage}
-                alt={`${product.name} — ${categoryLabel(product.category)} LUNÉ Activewear`}
-                priority
-                className="h-full w-full object-cover"
-              />
+              <>
+                <ImageWithFallback
+                  src={currentImage}
+                  alt={`${product.name} — ${categoryLabel(product.category)} LUNÉ Activewear`}
+                  priority
+                  className="h-full w-full object-cover transition-transform duration-200 ease-out"
+                  style={{
+                    transform: imageZoom.active ? "scale(2)" : "scale(1)",
+                    transformOrigin: `${imageZoom.x}% ${imageZoom.y}%`,
+                  }}
+                />
+                {!imageZoom.active && (
+                  <span className="pointer-events-none absolute bottom-4 left-4 hidden items-center gap-1.5 rounded-full bg-background/85 px-3 py-1.5 text-[10px] uppercase tracking-wider2 text-foreground/80 backdrop-blur md:inline-flex">
+                    <ZoomIn className="h-3.5 w-3.5" />
+                    Pasa el cursor para ampliar
+                  </span>
+                )}
+              </>
             )}
 
             <div className="absolute left-4 top-4 flex flex-col gap-1.5">
@@ -647,7 +709,10 @@ export default function ProductDetail() {
               <>
                 <button
                   type="button"
-                  onClick={prev}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    prev();
+                  }}
                   className="absolute left-3 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-background/80 backdrop-blur transition hover:bg-background"
                   aria-label="Imagen anterior"
                 >
@@ -655,7 +720,10 @@ export default function ProductDetail() {
                 </button>
                 <button
                   type="button"
-                  onClick={next}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    next();
+                  }}
                   className="absolute right-3 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-background/80 backdrop-blur transition hover:bg-background"
                   aria-label="Imagen siguiente"
                 >
@@ -1418,6 +1486,66 @@ export default function ProductDetail() {
           <img
             src={lightbox}
             alt="Foto de la reseña"
+            className="max-h-[90vh] max-w-full rounded-lg object-contain"
+            onClick={(event) => event.stopPropagation()}
+          />
+        </div>
+      )}
+
+      {productLightbox !== null && images[productLightbox] && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Imagen ampliada del producto"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4"
+          onClick={() => setProductLightbox(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setProductLightbox(null)}
+            aria-label="Cerrar imagen"
+            className="absolute right-4 top-4 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-background/90 text-foreground shadow-sm transition hover:bg-background"
+          >
+            <X className="h-5 w-5" />
+          </button>
+
+          {images.length > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setProductLightbox((current) =>
+                    current === null ? null : (current - 1 + images.length) % images.length
+                  );
+                }}
+                aria-label="Imagen anterior"
+                className="absolute left-3 top-1/2 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-background/90 text-foreground shadow-sm transition hover:bg-background md:left-6"
+              >
+                <ChevronLeft className="h-5 w-5" />
+              </button>
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setProductLightbox((current) =>
+                    current === null ? null : (current + 1) % images.length
+                  );
+                }}
+                aria-label="Imagen siguiente"
+                className="absolute right-3 top-1/2 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-background/90 text-foreground shadow-sm transition hover:bg-background md:right-6"
+              >
+                <ChevronRight className="h-5 w-5" />
+              </button>
+              <span className="absolute bottom-4 left-1/2 z-10 -translate-x-1/2 rounded-full bg-background/90 px-3 py-1 text-[10px] uppercase tracking-wider2 text-foreground">
+                {productLightbox + 1} / {images.length}
+              </span>
+            </>
+          )}
+
+          <img
+            src={images[productLightbox]}
+            alt={`${product.name} — imagen ${productLightbox + 1}`}
             className="max-h-[90vh] max-w-full rounded-lg object-contain"
             onClick={(event) => event.stopPropagation()}
           />
