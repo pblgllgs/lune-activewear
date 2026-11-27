@@ -2463,9 +2463,22 @@ export default function Admin() {
                     return (
                       <Card
                         key={product.id}
-                        className={`overflow-hidden ${
+                        className={`cursor-pointer overflow-hidden transition hover:shadow-md ${
                           product.active === false || product.published === false ? "opacity-70" : ""
                         }`}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => {
+                          setEditing(product);
+                          setTab("nuevo");
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            setEditing(product);
+                            setTab("nuevo");
+                          }
+                        }}
                       >
                         <div className="aspect-[4/5] w-full overflow-hidden border-b bg-secondary">
                           {product.images[0] ? (
@@ -2535,7 +2548,11 @@ export default function Admin() {
                           <p className="text-[10px] text-muted-foreground">
                             {units} uds · {product.images.length} {product.images.length === 1 ? "imagen" : "imágenes"}
                           </p>
-                          <div className="mt-1 flex items-center justify-end gap-1 border-t pt-2">
+                          <div
+                            className="mt-1 flex items-center justify-end gap-1 border-t pt-2"
+                            onClick={(event) => event.stopPropagation()}
+                            onKeyDown={(event) => event.stopPropagation()}
+                          >
                             <Button
                               variant="ghost"
                               size="icon"
