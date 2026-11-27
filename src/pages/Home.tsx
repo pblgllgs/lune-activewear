@@ -67,10 +67,10 @@ export default function Home() {
   }, [products]);
 
   const bestSellers = useMemo(() => {
-    const featuredIds = new Set(featured.map((p) => p.id));
-    const marked = products.filter((p) => p.bestSeller && !featuredIds.has(p.id));
+    const marked = products.filter((p) => p.bestSeller);
     if (marked.length > 0) return marked.slice(0, 4);
 
+    const featuredIds = new Set(featured.map((p) => p.id));
     return [...products]
       .filter((p) => !featuredIds.has(p.id))
       .sort((a, b) => (b.ratingCount ?? 0) - (a.ratingCount ?? 0) || (b.ratingAvg ?? 0) - (a.ratingAvg ?? 0))
