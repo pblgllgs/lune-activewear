@@ -87,9 +87,15 @@ function App() {
             <Toaster richColors position="top-right" />
             <MaintenanceGate>
               <div className="flex min-h-screen flex-col bg-background">
+                <a
+                  href="#contenido-principal"
+                  className="sr-only focus-visible:not-sr-only focus-visible:fixed focus-visible:left-4 focus-visible:top-4 focus-visible:z-[100] focus-visible:rounded-md focus-visible:bg-primary focus-visible:px-4 focus-visible:py-2 focus-visible:text-[11px] focus-visible:uppercase focus-visible:tracking-wider2 focus-visible:text-primary-foreground"
+                >
+                  Saltar al contenido
+                </a>
                 <AnnouncementBar />
                 <Navbar />
-                <main className="flex-1">
+                <main id="contenido-principal" tabIndex={-1} className="flex-1 scroll-mt-24 outline-none">
                   <Suspense fallback={<RouteFallback />}>
                     <Routes>
                       <Route path="/" element={<Home />} />
