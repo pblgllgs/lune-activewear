@@ -66,6 +66,17 @@ export default function Home() {
     return [...marked, ...rest].slice(0, 4);
   }, [products]);
 
+  const bestSellers = useMemo(() => {
+    const featuredIds = new Set(featured.map((p) => p.id));
+    const marked = products.filter((p) => p.bestSeller && !featuredIds.has(p.id));
+    if (marked.length > 0) return marked.slice(0, 4);
+
+    return [...products]
+      .filter((p) => !featuredIds.has(p.id))
+      .sort((a, b) => (b.ratingCount ?? 0) - (a.ratingCount ?? 0) || (b.ratingAvg ?? 0) - (a.ratingAvg ?? 0))
+      .slice(0, 4);
+  }, [products, featured]);
+
   return (
     <div>
       {/* Hero */}
@@ -169,6 +180,34 @@ export default function Home() {
           </div>
         </div>
       </section>
+
+      {/* Más vendidos */}
+      {bestSellers.length > 0 && (
+        <section className="pb-16 md:pb-24">
+          <div className="container">
+            <SectionHeading
+              align="left"
+              eyebrow="Lo más elegido"
+              title="Productos más vendidos"
+              action={
+                <Link
+                  to="/tienda"
+                  className="group inline-flex items-center gap-1 text-[11px] uppercase tracking-wider2 underline-offset-4 hover:underline"
+                >
+                  Ver todo
+                  <ArrowUpRight className="h-3.5 w-3.5 transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+                </Link>
+              }
+            />
+
+            <div className="mt-10 grid grid-cols-2 gap-x-4 gap-y-10 md:mt-12 md:grid-cols-4">
+              {bestSellers.map((product) => (
+                <ProductCard key={product.id} product={product} />
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Beneficios */}
       <section className="py-16 md:py-24">
