@@ -52,6 +52,7 @@ import {
   Star,
   TicketPercent,
   Trash2,
+  TrendingUp,
   Truck,
   UploadCloud,
   Users,
@@ -402,6 +403,7 @@ function ProductForm({
     shipping:
       editing?.shipping ?? "Despacho a todo Chile en 2 a 5 días hábiles. Retiro gratis en Chillán.",
     featured: editing?.featured ?? false,
+    bestSeller: editing?.bestSeller ?? false,
     isNew: editing?.isNew ?? false,
     published: editing?.published ?? false,
     active: editing?.active ?? true,
@@ -771,6 +773,7 @@ function ProductForm({
             ? { spinByColor: deleteField(), spinEnabled: false }
             : { spinEnabled: false }),
         featured: form.featured,
+        bestSeller: form.bestSeller,
         isNew: form.isNew,
         published: publish,
         active,
@@ -793,6 +796,7 @@ function ProductForm({
               compareAtPrice: editing.compareAtPrice || null,
               category: editing.category,
               featured: editing.featured,
+              bestSeller: editing.bestSeller,
               isNew: editing.isNew,
               published: editing.published,
               active: editing.active,
@@ -805,6 +809,7 @@ function ProductForm({
               compareAtPrice: payload.compareAtPrice || null,
               category: payload.category,
               featured: payload.featured,
+              bestSeller: payload.bestSeller,
               isNew: payload.isNew,
               published: payload.published,
               active: payload.active,
@@ -817,6 +822,7 @@ function ProductForm({
               "compareAtPrice",
               "category",
               "featured",
+              "bestSeller",
               "isNew",
               "published",
               "active",
@@ -952,6 +958,7 @@ function ProductForm({
           care: "",
           shipping: "Despacho a todo Chile en 2 a 5 días hábiles. Retiro gratis en Chillán.",
           featured: false,
+          bestSeller: false,
           isNew: false,
           published: false,
           active: true,
@@ -1003,6 +1010,7 @@ function ProductForm({
           }
         : {}),
       featured: form.featured,
+      bestSeller: form.bestSeller,
       isNew: form.isNew,
       published: form.active && form.published,
       active: form.active,
@@ -1609,6 +1617,15 @@ function ProductForm({
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
+                checked={form.bestSeller}
+                onChange={(e) => setForm({ ...form, bestSeller: e.target.checked })}
+                className="h-4 w-4 rounded border-input accent-primary"
+              />
+              Más vendido
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
                 checked={form.isNew}
                 onChange={(e) => setForm({ ...form, isNew: e.target.checked })}
                 className="h-4 w-4 rounded border-input accent-primary"
@@ -1920,6 +1937,7 @@ export default function Admin() {
     return {
       count: counted.length,
       featured: counted.filter((p) => p.featured).length,
+      bestSeller: counted.filter((p) => p.bestSeller).length,
       stock,
       value,
     };
@@ -1994,6 +2012,23 @@ export default function Admin() {
       changes: { featured: { before: product.featured, after: next } },
     });
     toast.success(product.featured ? "Quitado de destacados." : "Marcado como destacado.");
+  };
+
+  const toggleBestSeller = async (product: Product) => {
+    if (!db) return;
+    const next = !product.bestSeller;
+    await updateDoc(doc(db, "products", product.id), { bestSeller: next });
+    void logAudit({
+      action: "product.bestSeller",
+      entity: "product",
+      entityId: product.id,
+      entityLabel: product.name,
+      summary: next
+        ? `Marcó «${product.name}» como más vendido.`
+        : `Quitó «${product.name}» de los más vendidos.`,
+      changes: { bestSeller: { before: product.bestSeller, after: next } },
+    });
+    toast.success(product.bestSeller ? "Quitado de más vendidos." : "Marcado como más vendido.");
   };
 
   /** Genera y guarda el SKU de los productos creados antes de esta función. */
@@ -2233,6 +2268,12 @@ export default function Admin() {
               </Card>
               <Card>
                 <CardHeader>
+                  <CardTitle className="text-3xl">{stats.bestSeller}</CardTitle>
+                  <CardDescription>Más vendidos en inicio</CardDescription>
+                </CardHeader>
+              </Card>
+              <Card>
+                <CardHeader>
                   <CardTitle className="text-2xl">{formatCLP(stats.value)}</CardTitle>
                   <CardDescription>Valor del inventario (precio × unidades)</CardDescription>
                 </CardHeader>
@@ -2451,6 +2492,11 @@ export default function Admin() {
                                   <Star className="h-3.5 w-3.5 fill-primary text-primary" />
                                 </span>
                               )}
+                              {product.bestSeller && (
+                                <span title="Más vendido" className="shrink-0">
+                                  <TrendingUp className="h-3.5 w-3.5 text-primary" />
+                                </span>
+                              )}
                             </div>
                             <div className="mt-1 flex flex-wrap items-center gap-1.5">
                               {product.sku ? (
@@ -2500,6 +2546,19 @@ export default function Admin() {
                               <Star
                                 className={
                                   product.featured ? "h-4 w-4 fill-primary text-primary" : "h-4 w-4"
+                                }
+                              />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8"
+                              title={product.bestSeller ? "Quitar de más vendidos" : "Marcar como más vendido"}
+                              onClick={() => toggleBestSeller(product)}
+                            >
+                              <TrendingUp
+                                className={
+                                  product.bestSeller ? "h-4 w-4 text-primary" : "h-4 w-4"
                                 }
                               />
                             </Button>

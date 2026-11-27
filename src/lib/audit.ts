@@ -34,6 +34,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "product.update": "Producto actualizado",
   "product.delete": "Producto eliminado",
   "product.featured": "Destacado actualizado",
+  "product.bestSeller": "Más vendido actualizado",
   "product.sku": "SKU actualizado",
   "catalog.seed": "Catálogo importado",
   "order.create": "Pedido creado",

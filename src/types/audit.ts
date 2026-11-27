@@ -11,6 +11,7 @@ export type AuditAction =
   | "product.update"
   | "product.delete"
   | "product.featured"
+  | "product.bestSeller"
   | "product.sku"
   | "catalog.seed"
   | "order.create"
