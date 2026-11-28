@@ -51,6 +51,7 @@ import {
   Shield,
   Star,
   TicketPercent,
+  BadgePercent,
   Trash2,
   TrendingUp,
   Truck,
@@ -117,6 +118,7 @@ type Tab =
   | "ordenes"
   | "ventas"
   | "cupones"
+  | "promociones"
   | "guias"
   | "comentarios"
   | "contenido"
@@ -1763,6 +1765,7 @@ const MENU: { tab: Tab; label: string; icon: typeof LayoutDashboard; superOnly?:
   { tab: "ordenes", label: "Órdenes de compra", icon: ClipboardList },
   { tab: "ventas", label: "Ventas", icon: BarChart3 },
   { tab: "cupones", label: "Cupones", icon: TicketPercent },
+  { tab: "promociones", label: "Promociones", icon: BadgePercent },
   { tab: "guias", label: "Guías", icon: BookOpen },
   { tab: "comentarios", label: "Comentarios", icon: MessageSquare },
   { tab: "contenido", label: "Contenido", icon: ImagePlus },
@@ -2230,6 +2233,8 @@ export default function Admin() {
                             ? "Ventas"
                             : tab === "cupones"
                               ? "Cupones"
+                              : tab === "promociones"
+                                ? "Promociones"
                               : tab === "guias"
                               ? "Guías"
                               : tab === "auditoria"
@@ -2630,12 +2635,8 @@ export default function Admin() {
         {tab === "administradores" && isSuperAdmin && (
           <AdminsManager actorEmail={authEmail ?? ""} />
         )}
-        {tab === "ajustes" && (
-          <div className="space-y-6">
-            <PromotionsManager />
-            <AuthSettings />
-          </div>
-        )}
+        {tab === "promociones" && <PromotionsManager />}
+        {tab === "ajustes" && <AuthSettings />}
       </main>
     </div>
   );

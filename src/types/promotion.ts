@@ -1,5 +1,6 @@
 /** Promoción global aplicable automáticamente a todos los productos. */
 export interface GlobalPromotion {
+  id: string;
   /** Si la promoción está activa. */
   active: boolean;
   /** Porcentaje de descuento (1-100). */
@@ -10,10 +11,22 @@ export interface GlobalPromotion {
   startsAt?: string;
   /** Fin de vigencia (YYYY-MM-DD), opcional. */
   endsAt?: string;
+  createdAt?: string;
   updatedAt?: string;
 }
 
+export type Promotion = GlobalPromotion;
+
+export interface PromotionInput {
+  active: boolean;
+  percent: number;
+  label: string;
+  startsAt?: string;
+  endsAt?: string;
+}
+
 export const EMPTY_PROMOTION: GlobalPromotion = {
+  id: "",
   active: false,
   percent: 0,
   label: "",

@@ -1,13 +1,25 @@
-import { useEffect, useState } from "react";
-import { BadgePercent, Loader2, Save, Tag } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { BadgePercent, Pencil, Plus, Power, Save, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
-import { getPromotion, savePromotion } from "@/lib/promotions";
+import Swal from "sweetalert2";
+import {
+  createPromotion,
+  deletePromotion,
+  isPromotionActive,
+  setPromotionActive,
+  subscribePromotions,
+  updatePromotion,
+} from "@/lib/promotions";
 import { formatCLP } from "@/lib/utils";
+import { usePagination } from "@/lib/use-pagination";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Pagination } from "@/components/ui/pagination";
 import { Switch } from "@/components/ui/switch";
+import type { GlobalPromotion, PromotionInput } from "@/types/promotion";
 
 type FormState = {
   active: boolean;
@@ -17,68 +29,90 @@ type FormState = {
   endsAt: string;
 };
 
-const EMPTY: FormState = {
-  active: false,
-  percent: "",
-  label: "",
-  startsAt: "",
-  endsAt: "",
-};
+const EMPTY: FormState = { active: true, percent: "", label: "", startsAt: "", endsAt: "" };
+
+function toForm(p: GlobalPromotion): FormState {
+  return {
+    active: p.active,
+    percent: p.percent > 0 ? String(p.percent) : "",
+    label: p.label,
+    startsAt: p.startsAt ?? "",
+    endsAt: p.endsAt ?? "",
+  };
+}
+
+function formatDate(value?: string) {
+  if (!value) return "—";
+  const d = new Date(`${value}T12:00:00`);
+  return Number.isNaN(d.getTime()) ? value : d.toLocaleDateString("es-CL");
+}
 
 export function PromotionsManager() {
-  const [form, setForm] = useState<FormState>(EMPTY);
+  const [promotions, setPromotions] = useState<GlobalPromotion[]>([]);
   const [loading, setLoading] = useState(true);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [form, setForm] = useState<FormState>(EMPTY);
   const [saving, setSaving] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   useEffect(() => {
-    let active = true;
-    getPromotion()
-      .then((promo) => {
-        if (!active) return;
-        setForm({
-          active: promo.active,
-          percent: promo.percent > 0 ? String(promo.percent) : "",
-          label: promo.label,
-          startsAt: promo.startsAt ?? "",
-          endsAt: promo.endsAt ?? "",
-        });
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
+    const unsub = subscribePromotions((next) => {
+      setPromotions(next);
+      setLoading(false);
+    });
+    return unsub;
   }, []);
 
-  const set = (patch: Partial<FormState>) => setForm((current) => ({ ...current, ...patch }));
+  const pagination = usePagination(promotions, { pageSize: 10 });
+  const selected = useMemo(
+    () => promotions.find((p) => p.id === selectedId) ?? null,
+    [promotions, selectedId]
+  );
 
+  const openCreate = () => {
+    setCreating(true);
+    setEditingId(null);
+    setSelectedId(null);
+    setForm(EMPTY);
+  };
+
+  const openEdit = (promo: GlobalPromotion) => {
+    setCreating(false);
+    setEditingId(promo.id);
+    setSelectedId(promo.id);
+    setForm(toForm(promo));
+  };
+
+  const closeForm = () => {
+    setCreating(false);
+    setEditingId(null);
+    setForm(EMPTY);
+  };
+
+  const set = (patch: Partial<FormState>) => setForm((c) => ({ ...c, ...patch }));
   const percent = Math.max(0, Math.min(100, Math.round(Number(form.percent) || 0)));
-  const previewBase = 19990;
-  const previewFinal = Math.max(0, Math.round(previewBase * (1 - percent / 100)));
 
   const save = async () => {
+    const input: PromotionInput = {
+      active: form.active,
+      percent,
+      label: form.label,
+      startsAt: form.startsAt || undefined,
+      endsAt: form.endsAt || undefined,
+    };
     setSaving(true);
     try {
-      const saved = await savePromotion({
-        active: form.active,
-        percent,
-        label: form.label,
-        startsAt: form.startsAt || undefined,
-        endsAt: form.endsAt || undefined,
-      });
-      setForm({
-        active: saved.active,
-        percent: saved.percent > 0 ? String(saved.percent) : "",
-        label: saved.label,
-        startsAt: saved.startsAt ?? "",
-        endsAt: saved.endsAt ?? "",
-      });
-      toast.success(
-        saved.active
-          ? `Promoción «${saved.label}» activada.`
-          : "Promoción global desactivada."
-      );
+      if (editingId) {
+        await updatePromotion(editingId, input);
+        toast.success("Promoción actualizada.");
+      } else {
+        const created = await createPromotion(input);
+        setSelectedId(created.id);
+        toast.success("Promoción creada.");
+      }
+      closeForm();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "No se pudo guardar la promoción.");
     } finally {
@@ -86,110 +120,199 @@ export function PromotionsManager() {
     }
   };
 
+  const toggleActive = async (promo: GlobalPromotion) => {
+    setBusyId(promo.id);
+    try {
+      await setPromotionActive(promo.id, !promo.active);
+      toast.success(!promo.active ? "Promoción activada." : "Promoción desactivada.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "No se pudo cambiar el estado.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const remove = async (promo: GlobalPromotion) => {
+    const result = await Swal.fire({
+      title: "Eliminar promoción",
+      text: `Se eliminará «${promo.label || "Promoción"}». Esta acción no se puede deshacer.`,
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonText: "Eliminar",
+      cancelButtonText: "Cancelar",
+      confirmButtonColor: "#b91c1c",
+    });
+    if (!result.isConfirmed) return;
+    setBusyId(promo.id);
+    try {
+      await deletePromotion(promo.id, promo.label);
+      if (selectedId === promo.id) setSelectedId(null);
+      if (editingId === promo.id) closeForm();
+      toast.success("Promoción eliminada.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "No se pudo eliminar.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const previewBase = 19990;
+  const previewFinal = Math.max(0, Math.round(previewBase * (1 - percent / 100)));
+
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <BadgePercent className="h-4 w-4" /> Promoción global
-        </CardTitle>
-        <CardDescription>
-          Crea un descuento automático para todos los productos. Se muestra como descuento adicional
-          con el motivo o evento (ej. Black Friday).
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-5">
-        {loading ? (
-          <p className="text-sm text-muted-foreground">Cargando promoción…</p>
-        ) : (
-          <>
-            <div className="flex items-center justify-between rounded-lg border p-4">
-              <div>
-                <p className="text-sm font-medium">Promoción activa</p>
-                <p className="text-xs text-muted-foreground">
-                  Al activarla, el descuento se aplica automáticamente en la tienda.
-                </p>
+    <div className="space-y-6">
+      <Card>
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <CardTitle className="flex items-center gap-2">
+              <BadgePercent className="h-4 w-4" /> Promociones globales
+            </CardTitle>
+            <CardDescription>
+              Descuentos automáticos para todos los productos. Se muestran como descuento adicional por
+              motivo o evento.
+            </CardDescription>
+          </div>
+          <Button onClick={openCreate} size="sm">
+            <Plus className="h-4 w-4" /> Nueva promoción
+          </Button>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {(creating || editingId) && (
+            <div className="rounded-lg border bg-secondary/20 p-4">
+              <div className="mb-4 flex items-center justify-between gap-2">
+                <p className="text-sm font-medium">{editingId ? "Editar promoción" : "Nueva promoción"}</p>
+                <Button variant="ghost" size="sm" onClick={closeForm}><X className="h-4 w-4" /></Button>
               </div>
-              <Switch checked={form.active} onCheckedChange={(active) => set({ active })} />
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <Label htmlFor="promo-percent">Descuento (%) *</Label>
-                <Input
-                  id="promo-percent"
-                  type="number"
-                  min={1}
-                  max={100}
-                  value={form.percent}
-                  onChange={(e) => set({ percent: e.target.value })}
-                  placeholder="Ej: 10"
-                  className="mt-1 h-10"
-                />
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div>
+                  <Label htmlFor="promo-label">Motivo / evento *</Label>
+                  <Input id="promo-label" value={form.label} onChange={(e) => set({ label: e.target.value })} className="mt-1 h-10" maxLength={80} placeholder="Ej: Black Friday" />
+                </div>
+                <div>
+                  <Label htmlFor="promo-percent">Descuento (%) *</Label>
+                  <Input id="promo-percent" type="number" min={1} max={100} value={form.percent} onChange={(e) => set({ percent: e.target.value })} className="mt-1 h-10" placeholder="10" />
+                </div>
+                <div className="flex items-center justify-between rounded-md border px-3 py-2 sm:mt-6">
+                  <Label htmlFor="promo-active" className="text-sm">Activa</Label>
+                  <Switch id="promo-active" checked={form.active} onCheckedChange={(active) => set({ active })} />
+                </div>
+                <div>
+                  <Label htmlFor="promo-start">Inicio (opcional)</Label>
+                  <Input id="promo-start" type="date" value={form.startsAt} onChange={(e) => set({ startsAt: e.target.value })} className="mt-1 h-10" />
+                </div>
+                <div>
+                  <Label htmlFor="promo-end">Término (opcional)</Label>
+                  <Input id="promo-end" type="date" value={form.endsAt} onChange={(e) => set({ endsAt: e.target.value })} className="mt-1 h-10" />
+                </div>
+                <div className="rounded-md border bg-background p-3 text-sm">
+                  <p className="text-[10px] uppercase tracking-wider2 text-muted-foreground">Vista previa</p>
+                  <p className="mt-1 font-display text-lg">{formatCLP(percent > 0 ? previewFinal : previewBase)}</p>
+                  {percent > 0 && form.label.trim() && (
+                    <p className="text-xs text-primary">-{percent}% {form.label.trim()}</p>
+                  )}
+                </div>
               </div>
-              <div>
-                <Label htmlFor="promo-label">Motivo / evento *</Label>
-                <Input
-                  id="promo-label"
-                  value={form.label}
-                  onChange={(e) => set({ label: e.target.value })}
-                  placeholder="Ej: Black Friday"
-                  className="mt-1 h-10"
-                  maxLength={80}
-                />
-              </div>
-              <div>
-                <Label htmlFor="promo-start">Inicio (opcional)</Label>
-                <Input
-                  id="promo-start"
-                  type="date"
-                  value={form.startsAt}
-                  onChange={(e) => set({ startsAt: e.target.value })}
-                  className="mt-1 h-10"
-                />
-              </div>
-              <div>
-                <Label htmlFor="promo-end">Término (opcional)</Label>
-                <Input
-                  id="promo-end"
-                  type="date"
-                  value={form.endsAt}
-                  onChange={(e) => set({ endsAt: e.target.value })}
-                  className="mt-1 h-10"
-                />
+              <div className="mt-4 flex gap-2">
+                <Button onClick={() => void save()} disabled={saving}>
+                  <Save className="h-4 w-4" /> {saving ? "Guardando…" : "Guardar"}
+                </Button>
+                <Button variant="ghost" onClick={closeForm}>Cancelar</Button>
               </div>
             </div>
+          )}
 
-            <div className="rounded-lg border bg-secondary/30 p-4">
-              <p className="flex items-center gap-2 text-[10px] uppercase tracking-wider2 text-muted-foreground">
-                <Tag className="h-3.5 w-3.5" /> Vista previa
-              </p>
-              <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
-                <span className="font-display text-xl">{formatCLP(percent > 0 ? previewFinal : previewBase)}</span>
-                {percent > 0 && form.label.trim() ? (
-                  <>
-                    <span className="text-muted-foreground line-through">{formatCLP(previewBase)}</span>
-                    <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider2 text-primary">
-                      -{percent}% {form.label.trim()}
-                    </span>
-                  </>
-                ) : (
-                  <span className="text-muted-foreground">Ingresa porcentaje y motivo para ver el ejemplo.</span>
-                )}
+          {loading ? (
+            <p className="text-sm text-muted-foreground">Cargando promociones…</p>
+          ) : promotions.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Aún no hay promociones. Crea una para aplicarla a todos los productos.</p>
+          ) : (
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[760px] text-sm">
+                  <thead>
+                    <tr className="border-b text-left text-[11px] uppercase tracking-wider2 text-muted-foreground">
+                      <th className="py-2 pr-3 font-medium">Motivo / evento</th>
+                      <th className="py-2 pr-3 font-medium">Descuento</th>
+                      <th className="py-2 pr-3 font-medium">Vigencia</th>
+                      <th className="py-2 pr-3 font-medium">Estado</th>
+                      <th className="py-2 text-right font-medium">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {pagination.pageItems.map((promo) => {
+                      const activeNow = isPromotionActive(promo);
+                      const selectedRow = selectedId === promo.id;
+                      return (
+                        <tr
+                          key={promo.id}
+                          className={`cursor-pointer transition hover:bg-secondary/30 ${selectedRow ? "bg-secondary/40" : ""}`}
+                          onClick={() => setSelectedId(promo.id)}
+                        >
+                          <td className="py-3 pr-3">
+                            <p className="font-medium">{promo.label || "Sin nombre"}</p>
+                            <p className="text-[11px] text-muted-foreground">ID: {promo.id.slice(0, 8)}</p>
+                          </td>
+                          <td className="py-3 pr-3 tabular-nums">{promo.percent}%</td>
+                          <td className="py-3 pr-3 text-xs text-muted-foreground">
+                            {promo.startsAt || promo.endsAt
+                              ? `${formatDate(promo.startsAt)} – ${formatDate(promo.endsAt)}`
+                              : "Sin fechas"}
+                          </td>
+                          <td className="py-3 pr-3">
+                            <div className="flex flex-wrap gap-1.5">
+                              <Badge variant={promo.active ? "default" : "secondary"}>
+                                {promo.active ? "Activa" : "Inactiva"}
+                              </Badge>
+                              {promo.active && !activeNow && <Badge variant="outline">Fuera de vigencia</Badge>}
+                              {activeNow && <Badge variant="accent">Aplicando</Badge>}
+                            </div>
+                          </td>
+                          <td className="py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                            <div className="inline-flex items-center gap-1">
+                              <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={promo.active ? "Desactivar" : "Activar"} disabled={busyId === promo.id} onClick={() => void toggleActive(promo)}>
+                                <Power className={`h-4 w-4 ${promo.active ? "text-primary" : ""}`} />
+                              </Button>
+                              <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Editar" onClick={() => openEdit(promo)}>
+                                <Pencil className="h-4 w-4" />
+                              </Button>
+                              <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" aria-label="Eliminar" disabled={busyId === promo.id} onClick={() => void remove(promo)}>
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
-              {percent > 0 && form.label.trim() && (
-                <p className="mt-1 text-xs text-primary">
-                  Descuento adicional por {form.label.trim()}
-                </p>
+              <Pagination
+                page={pagination.page}
+                pageSize={pagination.pageSize}
+                total={pagination.total}
+                totalPages={pagination.totalPages}
+                onPageChange={pagination.setPage}
+                onPageSizeChange={pagination.setPageSize}
+                itemLabel="promociones"
+              />
+              {selected && !editingId && !creating && (
+                <div className="rounded-lg border bg-secondary/20 p-4 text-sm">
+                  <p className="font-medium">Promoción seleccionada: {selected.label}</p>
+                  <p className="mt-1 text-muted-foreground">
+                    {selected.percent}% de descuento · {selected.active ? "Activa" : "Inactiva"} ·{" "}
+                    {selected.startsAt || selected.endsAt ? `${formatDate(selected.startsAt)} – ${formatDate(selected.endsAt)}` : "Sin vigencia definida"}.
+                  </p>
+                  <div className="mt-3">
+                    <Button size="sm" variant="outline" onClick={() => openEdit(selected)}>
+                      <Pencil className="h-4 w-4" /> Editar seleccionada
+                    </Button>
+                  </div>
+                </div>
               )}
-            </div>
-
-            <Button onClick={save} disabled={saving} className="w-full sm:w-auto">
-              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-              {saving ? "Guardando…" : "Guardar promoción"}
-            </Button>
-          </>
-        )}
-      </CardContent>
-    </Card>
+            </>
+          )}
+        </CardContent>
+      </Card>
+    </div>
   );
 }

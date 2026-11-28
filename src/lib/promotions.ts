@@ -1,13 +1,28 @@
-import { doc, getDoc, onSnapshot, setDoc } from "firebase/firestore";
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  onSnapshot,
+  orderBy,
+  query,
+  updateDoc,
+} from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { logAudit } from "@/lib/audit";
-import { EMPTY_PROMOTION, type GlobalPromotion } from "@/types/promotion";
+import { EMPTY_PROMOTION, type GlobalPromotion, type PromotionInput } from "@/types/promotion";
 
-const DOC_ID = "promotion";
+const COLLECTION = "promotions";
 
-function promotionDoc() {
+function promotionsCol() {
   if (!db) throw new Error("Firebase no está configurado.");
-  return doc(db, "settings", DOC_ID);
+  return collection(db, COLLECTION);
+}
+
+function promotionRef(id: string) {
+  if (!db) throw new Error("Firebase no está configurado.");
+  return doc(db, COLLECTION, id);
 }
 
 const clampPercent = (value: unknown): number => {
@@ -23,20 +38,30 @@ const dateStr = (value: unknown): string | undefined => {
   return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : undefined;
 };
 
-export function normalizePromotion(data: Record<string, unknown> | undefined | null): GlobalPromotion {
-  if (!data) return { ...EMPTY_PROMOTION };
+export function normalizePromotion(
+  id: string,
+  data: Record<string, unknown> | undefined | null
+): GlobalPromotion {
+  if (!data) return { ...EMPTY_PROMOTION, id };
   const percent = clampPercent(data.percent);
   const label = str(data.label).slice(0, 80);
   const startsAt = dateStr(data.startsAt);
   const endsAt = dateStr(data.endsAt);
+  const active = data.active === true;
   return {
-    active: data.active === true && percent > 0 && Boolean(label),
+    id,
+    active,
     percent,
     label,
     ...(startsAt ? { startsAt } : {}),
     ...(endsAt ? { endsAt } : {}),
+    ...(str(data.createdAt) ? { createdAt: str(data.createdAt) } : {}),
     ...(str(data.updatedAt) ? { updatedAt: str(data.updatedAt) } : {}),
   };
+}
+
+function isPromoConfigValid(promo: GlobalPromotion): boolean {
+  return promo.percent > 0 && Boolean(promo.label);
 }
 
 /** Indica si la promoción está activa y vigente en la fecha dada. */
@@ -44,7 +69,7 @@ export function isPromotionActive(
   promo: GlobalPromotion | null | undefined,
   now: Date = new Date()
 ): promo is GlobalPromotion & { active: true } {
-  if (!promo?.active || promo.percent <= 0 || !promo.label) return false;
+  if (!promo?.active || !isPromoConfigValid(promo)) return false;
   if (promo.startsAt) {
     const start = new Date(`${promo.startsAt}T00:00:00`);
     if (Number.isFinite(start.getTime()) && now < start) return false;
@@ -73,91 +98,155 @@ export function promotionDiscountAmount(
   return Math.max(0, price - applyPromotionPrice(price, promo));
 }
 
+function pickActivePromotion(promos: GlobalPromotion[], now = new Date()): GlobalPromotion {
+  const active = promos.filter((p) => isPromotionActive(p, now));
+  if (active.length === 0) return { ...EMPTY_PROMOTION };
+  // Si hay varias activas, usar la de mayor descuento; empate por más reciente.
+  return [...active].sort((a, b) => {
+    if (b.percent !== a.percent) return b.percent - a.percent;
+    return (b.updatedAt || "").localeCompare(a.updatedAt || "");
+  })[0];
+}
+
+export function subscribePromotions(onChange: (promos: GlobalPromotion[]) => void): () => void {
+  if (!db) {
+    onChange([]);
+    return () => {};
+  }
+  const q = query(promotionsCol(), orderBy("updatedAt", "desc"));
+  return onSnapshot(
+    q,
+    (snap) => {
+      onChange(snap.docs.map((d) => normalizePromotion(d.id, d.data() as Record<string, unknown>)));
+    },
+    (error) => {
+      console.warn("No se pudieron leer las promociones.", error);
+      onChange([]);
+    }
+  );
+}
+
+/** Compat: retorna la promoción activa vigente (o vacía). */
 export async function getPromotion(): Promise<GlobalPromotion> {
   if (!db) return { ...EMPTY_PROMOTION };
   try {
-    const snap = await getDoc(promotionDoc());
-    if (!snap.exists()) return { ...EMPTY_PROMOTION };
-    return normalizePromotion(snap.data() as Record<string, unknown>);
+    const snap = await getDocs(query(promotionsCol(), orderBy("updatedAt", "desc")));
+    const promos = snap.docs.map((d) => normalizePromotion(d.id, d.data() as Record<string, unknown>));
+    return pickActivePromotion(promos);
   } catch (error) {
     console.warn("No se pudo leer la promoción global.", error);
     return { ...EMPTY_PROMOTION };
   }
 }
 
-/** Escucha la promoción global en tiempo real. */
-export function subscribePromotion(onChange: (promo: GlobalPromotion) => void): () => void {
-  if (!db) {
-    onChange({ ...EMPTY_PROMOTION });
-    return () => {};
-  }
-  return onSnapshot(
-    promotionDoc(),
-    (snap) => {
-      onChange(snap.exists() ? normalizePromotion(snap.data() as Record<string, unknown>) : { ...EMPTY_PROMOTION });
-    },
-    (error) => {
-      console.warn("No se pudo escuchar la promoción global.", error);
-      onChange({ ...EMPTY_PROMOTION });
-    }
-  );
-}
-
-export interface PromotionInput {
+function validateInput(input: PromotionInput, requireActiveValid: boolean): {
   active: boolean;
   percent: number;
   label: string;
   startsAt?: string;
   endsAt?: string;
-}
-
-export async function savePromotion(input: PromotionInput): Promise<GlobalPromotion> {
+} {
   const percent = clampPercent(input.percent);
   const label = str(input.label).slice(0, 80);
   const startsAt = dateStr(input.startsAt);
   const endsAt = dateStr(input.endsAt);
   const active = input.active === true;
-
-  if (active) {
+  if (requireActiveValid && active) {
     if (!label) throw new Error("Escribe el motivo o evento de la promoción.");
     if (percent <= 0 || percent > 100) throw new Error("El porcentaje debe estar entre 1 y 100.");
-    if (startsAt && endsAt && startsAt > endsAt) {
-      throw new Error("La fecha de inicio no puede ser posterior a la fecha de término.");
-    }
   }
+  if (label && (percent <= 0 || percent > 100)) {
+    throw new Error("El porcentaje debe estar entre 1 y 100.");
+  }
+  if (startsAt && endsAt && startsAt > endsAt) {
+    throw new Error("La fecha de inicio no puede ser posterior a la fecha de término.");
+  }
+  return { active, percent, label, ...(startsAt ? { startsAt } : {}), ...(endsAt ? { endsAt } : {}) };
+}
 
-  const payload: GlobalPromotion = {
-    active: active && percent > 0 && Boolean(label),
-    percent,
-    label,
-    ...(startsAt ? { startsAt } : {}),
-    ...(endsAt ? { endsAt } : {}),
-    updatedAt: new Date().toISOString(),
-  };
-
-  await setDoc(promotionDoc(), payload, { merge: false });
-
+export async function createPromotion(input: PromotionInput): Promise<GlobalPromotion> {
+  const data = validateInput(input, true);
+  if (data.active && (!data.label || data.percent <= 0)) {
+    throw new Error("Completa motivo y porcentaje para activar la promoción.");
+  }
+  const now = new Date().toISOString();
+  const payload = { ...data, createdAt: now, updatedAt: now };
+  const ref = await addDoc(promotionsCol(), payload);
+  const promo: GlobalPromotion = { id: ref.id, ...payload };
   void logAudit({
     action: "settings.promotion",
     entity: "settings",
-    entityId: "promotion",
-    entityLabel: "Promoción global",
-    summary: payload.active
-      ? `Activó la promoción global «${payload.label}» (${payload.percent}%).`
-      : "Desactivó la promoción global.",
+    entityId: ref.id,
+    entityLabel: promo.label || "Promoción",
+    summary: promo.active
+      ? `Creó y activó la promoción «${promo.label}» (${promo.percent}%).`
+      : `Creó la promoción «${promo.label || ref.id}».`,
     changes: {
-      active: { after: payload.active },
-      percent: { after: payload.percent },
-      label: { after: payload.label || null },
-      startsAt: { after: payload.startsAt || null },
-      endsAt: { after: payload.endsAt || null },
+      active: { after: promo.active },
+      percent: { after: promo.percent },
+      label: { after: promo.label || null },
     },
   });
-
-  return payload;
+  return promo;
 }
 
-// --- Store singleton para useSyncExternalStore ---
+export async function updatePromotion(id: string, input: PromotionInput): Promise<void> {
+  const data = validateInput(input, true);
+  if (data.active && (!data.label || data.percent <= 0)) {
+    throw new Error("Completa motivo y porcentaje para activar la promoción.");
+  }
+  await updateDoc(promotionRef(id), { ...data, updatedAt: new Date().toISOString() });
+  void logAudit({
+    action: "settings.promotion",
+    entity: "settings",
+    entityId: id,
+    entityLabel: data.label || "Promoción",
+    summary: data.active
+      ? `Actualizó la promoción «${data.label}» (${data.percent}%).`
+      : `Actualizó la promoción «${data.label || id}».`,
+    changes: {
+      active: { after: data.active },
+      percent: { after: data.percent },
+      label: { after: data.label || null },
+      startsAt: { after: data.startsAt || null },
+      endsAt: { after: data.endsAt || null },
+    },
+  });
+}
+
+export async function setPromotionActive(id: string, active: boolean): Promise<void> {
+  await updateDoc(promotionRef(id), { active, updatedAt: new Date().toISOString() });
+  void logAudit({
+    action: "settings.promotion",
+    entity: "settings",
+    entityId: id,
+    entityLabel: "Promoción",
+    summary: active ? "Activó una promoción global." : "Desactivó una promoción global.",
+    changes: { active: { after: active } },
+  });
+}
+
+export async function deletePromotion(id: string, label?: string): Promise<void> {
+  await deleteDoc(promotionRef(id));
+  void logAudit({
+    action: "settings.promotion",
+    entity: "settings",
+    entityId: id,
+    entityLabel: label || "Promoción",
+    summary: `Eliminó la promoción «${label || id}».`,
+  });
+}
+
+/** Compat: crea o actualiza una promoción única. */
+export async function savePromotion(input: PromotionInput): Promise<GlobalPromotion> {
+  const existing = await getDocs(query(promotionsCol(), orderBy("updatedAt", "desc")));
+  if (existing.empty) return createPromotion(input);
+  const first = existing.docs[0];
+  await updatePromotion(first.id, input);
+  return normalizePromotion(first.id, { ...first.data(), ...input, updatedAt: new Date().toISOString() });
+}
+
+// --- Store singleton para la promoción activa vigente ---
 let promotionState: GlobalPromotion = { ...EMPTY_PROMOTION };
 const promotionListeners = new Set<() => void>();
 let promotionUnsub: (() => void) | null = null;
@@ -179,12 +268,13 @@ export function subscribePromotionStore(listener: () => void): () => void {
       promotionState = { ...EMPTY_PROMOTION };
     } else {
       promotionUnsub = onSnapshot(
-        promotionDoc(),
+        query(promotionsCol(), orderBy("updatedAt", "desc")),
         (snap) => {
           promotionInitialized = true;
-          const next = snap.exists()
-            ? normalizePromotion(snap.data() as Record<string, unknown>)
-            : { ...EMPTY_PROMOTION };
+          const promos = snap.docs.map((d) =>
+            normalizePromotion(d.id, d.data() as Record<string, unknown>)
+          );
+          const next = pickActivePromotion(promos);
           if (JSON.stringify(next) === JSON.stringify(promotionState)) return;
           promotionState = next;
           emitPromotion();
@@ -192,7 +282,7 @@ export function subscribePromotionStore(listener: () => void): () => void {
         (error) => {
           console.warn("No se pudo escuchar la promoción global.", error);
           promotionInitialized = true;
-          if (promotionState !== EMPTY_PROMOTION) {
+          if (promotionState.id !== "" || promotionState.active) {
             promotionState = { ...EMPTY_PROMOTION };
             emitPromotion();
           }
@@ -209,7 +299,6 @@ export function subscribePromotionStore(listener: () => void): () => void {
   };
 }
 
-/** True una vez que la primera lectura desde Firestore se completó (o no hay db). */
 export function isPromotionInitialized(): boolean {
   return promotionInitialized || !db;
 }
