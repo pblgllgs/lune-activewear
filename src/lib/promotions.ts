@@ -48,6 +48,8 @@ export function normalizePromotion(
   const startsAt = dateStr(data.startsAt);
   const endsAt = dateStr(data.endsAt);
   const active = data.active === true;
+  const floatingNoticeEnabled = data.floatingNoticeEnabled === true;
+  const floatingNoticeText = str(data.floatingNoticeText).slice(0, 120);
   return {
     id,
     active,
@@ -55,6 +57,8 @@ export function normalizePromotion(
     label,
     ...(startsAt ? { startsAt } : {}),
     ...(endsAt ? { endsAt } : {}),
+    floatingNoticeEnabled,
+    ...(floatingNoticeText ? { floatingNoticeText } : {}),
     ...(str(data.createdAt) ? { createdAt: str(data.createdAt) } : {}),
     ...(str(data.updatedAt) ? { updatedAt: str(data.updatedAt) } : {}),
   };
@@ -145,12 +149,16 @@ function validateInput(input: PromotionInput, requireActiveValid: boolean): {
   label: string;
   startsAt?: string;
   endsAt?: string;
+  floatingNoticeEnabled: boolean;
+  floatingNoticeText?: string;
 } {
   const percent = clampPercent(input.percent);
   const label = str(input.label).slice(0, 80);
   const startsAt = dateStr(input.startsAt);
   const endsAt = dateStr(input.endsAt);
   const active = input.active === true;
+  const floatingNoticeEnabled = input.floatingNoticeEnabled === true;
+  const floatingNoticeText = str(input.floatingNoticeText).slice(0, 120);
   if (requireActiveValid && active) {
     if (!label) throw new Error("Escribe el motivo o evento de la promoción.");
     if (percent <= 0 || percent > 100) throw new Error("El porcentaje debe estar entre 1 y 100.");
@@ -161,7 +169,15 @@ function validateInput(input: PromotionInput, requireActiveValid: boolean): {
   if (startsAt && endsAt && startsAt > endsAt) {
     throw new Error("La fecha de inicio no puede ser posterior a la fecha de término.");
   }
-  return { active, percent, label, ...(startsAt ? { startsAt } : {}), ...(endsAt ? { endsAt } : {}) };
+  return {
+    active,
+    percent,
+    label,
+    ...(startsAt ? { startsAt } : {}),
+    ...(endsAt ? { endsAt } : {}),
+    floatingNoticeEnabled,
+    ...(floatingNoticeText ? { floatingNoticeText } : {}),
+  };
 }
 
 export async function createPromotion(input: PromotionInput): Promise<GlobalPromotion> {

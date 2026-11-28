@@ -11,6 +11,10 @@ export interface GlobalPromotion {
   startsAt?: string;
   /** Fin de vigencia (YYYY-MM-DD), opcional. */
   endsAt?: string;
+  /** Muestra un aviso flotante en el inicio cuando la promoción está vigente. */
+  floatingNoticeEnabled?: boolean;
+  /** Texto del aviso flotante (ej. "- 10% BLACK FRIDAY"). */
+  floatingNoticeText?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -23,6 +27,8 @@ export interface PromotionInput {
   label: string;
   startsAt?: string;
   endsAt?: string;
+  floatingNoticeEnabled?: boolean;
+  floatingNoticeText?: string;
 }
 
 export const EMPTY_PROMOTION: GlobalPromotion = {
@@ -30,4 +36,6 @@ export const EMPTY_PROMOTION: GlobalPromotion = {
   active: false,
   percent: 0,
   label: "",
+  floatingNoticeEnabled: false,
+  floatingNoticeText: "",
 };

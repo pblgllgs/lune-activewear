@@ -27,9 +27,19 @@ type FormState = {
   label: string;
   startsAt: string;
   endsAt: string;
+  floatingNoticeEnabled: boolean;
+  floatingNoticeText: string;
 };
 
-const EMPTY: FormState = { active: true, percent: "", label: "", startsAt: "", endsAt: "" };
+const EMPTY: FormState = {
+  active: true,
+  percent: "",
+  label: "",
+  startsAt: "",
+  endsAt: "",
+  floatingNoticeEnabled: false,
+  floatingNoticeText: "",
+};
 
 function toForm(p: GlobalPromotion): FormState {
   return {
@@ -38,6 +48,8 @@ function toForm(p: GlobalPromotion): FormState {
     label: p.label,
     startsAt: p.startsAt ?? "",
     endsAt: p.endsAt ?? "",
+    floatingNoticeEnabled: p.floatingNoticeEnabled === true,
+    floatingNoticeText: p.floatingNoticeText ?? "",
   };
 }
 
@@ -101,6 +113,8 @@ export function PromotionsManager() {
       label: form.label,
       startsAt: form.startsAt || undefined,
       endsAt: form.endsAt || undefined,
+      floatingNoticeEnabled: form.floatingNoticeEnabled,
+      floatingNoticeText: form.floatingNoticeText.trim() || undefined,
     };
     setSaving(true);
     try {
@@ -211,6 +225,35 @@ export function PromotionsManager() {
                     <p className="text-xs text-primary">-{percent}% {form.label.trim()}</p>
                   )}
                 </div>
+                <div className="rounded-md border p-3 sm:col-span-2 lg:col-span-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <Label htmlFor="promo-float-enabled" className="text-sm">Aviso flotante en inicio</Label>
+                      <p className="text-xs text-muted-foreground">Muestra un aviso flotante en la página de inicio mientras la promoción esté vigente.</p>
+                    </div>
+                    <Switch
+                      id="promo-float-enabled"
+                      checked={form.floatingNoticeEnabled}
+                      onCheckedChange={(floatingNoticeEnabled) => set({ floatingNoticeEnabled })}
+                    />
+                  </div>
+                  {form.floatingNoticeEnabled && (
+                    <div className="mt-3">
+                      <Label htmlFor="promo-float-text">Texto del aviso</Label>
+                      <Input
+                        id="promo-float-text"
+                        value={form.floatingNoticeText}
+                        onChange={(e) => set({ floatingNoticeText: e.target.value })}
+                        className="mt-1 h-10"
+                        maxLength={120}
+                        placeholder={form.percent && form.label ? `- ${form.percent}% ${form.label.toUpperCase()}` : "- 10% BLACK FRIDAY"}
+                      />
+                      <p className="mt-1 text-[11px] text-muted-foreground">
+                        Si lo dejas vacío, se usará “- {percent || 0}% {form.label.toUpperCase() || "PROMOCIÓN"}”.
+                      </p>
+                    </div>
+                  )}
+                </div>
               </div>
               <div className="mt-4 flex gap-2">
                 <Button onClick={() => void save()} disabled={saving}>
@@ -301,6 +344,9 @@ export function PromotionsManager() {
                   <p className="mt-1 text-muted-foreground">
                     {selected.percent}% de descuento · {selected.active ? "Activa" : "Inactiva"} ·{" "}
                     {selected.startsAt || selected.endsAt ? `${formatDate(selected.startsAt)} – ${formatDate(selected.endsAt)}` : "Sin vigencia definida"}.
+                  </p>
+                  <p className="mt-1 text-muted-foreground">
+                    Aviso flotante: {selected.floatingNoticeEnabled ? `Activo (${selected.floatingNoticeText?.trim() || `- ${selected.percent}% ${selected.label.toUpperCase()}`})` : "Oculto"}.
                   </p>
                   <div className="mt-3">
                     <Button size="sm" variant="outline" onClick={() => openEdit(selected)}>

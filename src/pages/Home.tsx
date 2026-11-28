@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { ArrowRight, ArrowUpRight, RefreshCw, ShieldCheck, Sparkles, Truck } from "lucide-react";
+import { ArrowRight, ArrowUpRight, RefreshCw, ShieldCheck, Sparkles, Tag, Truck, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ProductCard } from "@/components/shop/ProductCard";
 import { SectionHeading } from "@/components/shop/SectionHeading";
@@ -11,6 +11,8 @@ import { CATEGORIES } from "@/lib/categories";
 import { getProducts } from "@/lib/catalog";
 import { DEFAULT_SITE_CONTENT, getSiteContent } from "@/lib/site-content";
 import { faqJsonLd, useSeo } from "@/lib/seo";
+import { isPromotionActive } from "@/lib/promotions";
+import { usePromotion } from "@/lib/use-promotion";
 import type { Product } from "@/types/product";
 
 const benefits = [
@@ -40,6 +42,11 @@ export default function Home() {
   const { hash } = useLocation();
   const [products, setProducts] = useState<Product[]>([]);
   const [content, setContent] = useState(DEFAULT_SITE_CONTENT);
+  const promo = usePromotion();
+  const [promoDismissed, setPromoDismissed] = useState(false);
+  const promoNoticeText =
+    promo.floatingNoticeText?.trim() || `- ${promo.percent}% ${promo.label.toUpperCase()}`;
+  const showPromoNotice = !promoDismissed && isPromotionActive(promo) && promo.floatingNoticeEnabled === true;
 
   useSeo({
     title: "LUNÉ Activewear — Ropa deportiva femenina en Chile | Chillán",
@@ -233,6 +240,27 @@ export default function Home() {
       <FaqSection />
 
       <ContactSection />
+
+      {showPromoNotice && (
+        <div className="fixed bottom-4 left-4 z-40 max-w-[calc(100vw-5.5rem)] animate-in fade-in slide-in-from-bottom-2 duration-300 sm:bottom-5 sm:left-5 sm:max-w-[calc(100vw-6.5rem)]">
+          <div className="flex items-center gap-2 rounded-full border border-primary/20 bg-background/95 px-3 py-2 shadow-lg backdrop-blur sm:gap-3 sm:px-4 sm:py-2.5">
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary sm:h-8 sm:w-8">
+              <Tag className="h-3 w-3 sm:h-4 sm:w-4" />
+            </span>
+            <p className="text-xs font-semibold leading-tight tracking-wide sm:text-sm">
+              <span className="text-primary">{promoNoticeText}</span>
+            </p>
+            <button
+              type="button"
+              onClick={() => setPromoDismissed(true)}
+              className="shrink-0 rounded-full p-0.5 text-muted-foreground transition hover:bg-secondary hover:text-foreground sm:p-1"
+              aria-label="Cerrar aviso de promoción"
+            >
+              <X className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
