@@ -143,9 +143,28 @@ function MyOrders({ email, userId }: { email: string; userId?: string }) {
               </p>
             )}
 
-            <div className="mt-3 flex items-center justify-between border-t pt-3 text-sm">
-              <span className="text-muted-foreground">Total</span>
-              <span className="font-display text-base">{formatCLP(order.subtotal)}</span>
+            <div className="mt-3 space-y-1 border-t pt-3 text-sm">
+              {(order.promotionDiscount ?? 0) > 0 && (
+                <div className="flex items-center justify-between text-xs text-primary">
+                  <span>
+                    Promoción {order.promotionLabel || ""}
+                    {order.promotionPercent ? ` (-${order.promotionPercent}%)` : ""}
+                  </span>
+                  <span>-{formatCLP(order.promotionDiscount ?? 0)}</span>
+                </div>
+              )}
+              {(order.discount ?? 0) > 0 && (
+                <div className="flex items-center justify-between text-xs text-primary">
+                  <span>Cupón{order.coupon ? ` (${order.coupon})` : ""}</span>
+                  <span>-{formatCLP(order.discount ?? 0)}</span>
+                </div>
+              )}
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Total</span>
+                <span className="font-display text-base">
+                  {formatCLP(Math.max(0, order.subtotal - (order.discount ?? 0)))}
+                </span>
+              </div>
             </div>
           </li>
         ))}

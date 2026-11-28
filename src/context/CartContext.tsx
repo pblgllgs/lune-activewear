@@ -8,7 +8,10 @@ import {
   type ReactNode,
 } from "react";
 import { couponDiscount, couponValidity } from "@/lib/coupons";
+import { isPromotionActive, promotionDiscountAmount } from "@/lib/promotions";
+import { usePromotion } from "@/lib/use-promotion";
 import type { Coupon } from "@/types/coupon";
+import type { GlobalPromotion } from "@/types/promotion";
 
 export interface CartItem {
   key: string;
@@ -32,6 +35,13 @@ export type AppliedCoupon = Pick<
 interface CartContextValue {
   items: CartItem[];
   count: number;
+  /** Subtotal con precio base (antes de la promoción global). */
+  baseSubtotal: number;
+  /** Promoción global activa y vigente (null si no hay). */
+  promotion: GlobalPromotion | null;
+  /** Descuento total por promoción global sobre los ítems del carrito. */
+  promotionDiscount: number;
+  /** Subtotal efectivo después de la promoción global (antes del cupón). */
   subtotal: number;
   /** Cupón aplicado actualmente (si es válido para el subtotal). */
   appliedCoupon: AppliedCoupon | null;
@@ -39,7 +49,7 @@ interface CartContextValue {
   couponDiscountAmount: number;
   /** Motivo por el que el cupón no aplica al subtotal actual (vacío si aplica). */
   couponIssue: string;
-  /** Total a pagar (subtotal menos descuento válido). */
+  /** Total a pagar (subtotal efectivo menos descuento de cupón válido). */
   total: number;
   isOpen: boolean;
   openCart: () => void;
@@ -96,6 +106,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
     }
   });
   const [isOpen, setIsOpen] = useState(false);
+  const rawPromotion = usePromotion();
+  const promotion = isPromotionActive(rawPromotion) ? rawPromotion : null;
 
   useEffect(() => {
     try {
@@ -163,7 +175,18 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const count = useMemo(() => items.reduce((sum, i) => sum + i.qty, 0), [items]);
-  const subtotal = useMemo(() => items.reduce((sum, i) => sum + i.price * i.qty, 0), [items]);
+  const baseSubtotal = useMemo(() => items.reduce((sum, i) => sum + i.price * i.qty, 0), [items]);
+  const promotionDiscount = useMemo(
+    () =>
+      promotion
+        ? items.reduce((sum, i) => sum + promotionDiscountAmount(i.price, promotion) * i.qty, 0)
+        : 0,
+    [items, promotion]
+  );
+  const subtotal = useMemo(
+    () => Math.max(0, baseSubtotal - promotionDiscount),
+    [baseSubtotal, promotionDiscount]
+  );
 
   const couponIssue = useMemo(
     () => (appliedCoupon ? couponValidity(appliedCoupon, subtotal) : ""),
@@ -182,6 +205,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
     () => ({
       items,
       count,
+      baseSubtotal,
+      promotion,
+      promotionDiscount,
       subtotal,
       appliedCoupon: couponIssue ? appliedCoupon : appliedCoupon,
       couponDiscountAmount,
@@ -200,6 +226,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
     [
       items,
       count,
+      baseSubtotal,
+      promotion,
+      promotionDiscount,
       subtotal,
       appliedCoupon,
       couponDiscountAmount,

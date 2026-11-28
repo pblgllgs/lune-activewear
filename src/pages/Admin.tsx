@@ -65,6 +65,7 @@ import { diffAuditFields, logAudit } from "@/lib/audit";
 import { AdminsManager } from "@/components/admin/AdminsManager";
 import { AuditLogPanel } from "@/components/admin/AuditLogPanel";
 import { AuthSettings } from "@/components/admin/AuthSettings";
+import { PromotionsManager } from "@/components/admin/PromotionsManager";
 import { ContentManager } from "@/components/admin/ContentManager";
 import { CustomersManager } from "@/components/admin/CustomersManager";
 import { GuidesManager } from "@/components/admin/GuidesManager";
@@ -2629,7 +2630,12 @@ export default function Admin() {
         {tab === "administradores" && isSuperAdmin && (
           <AdminsManager actorEmail={authEmail ?? ""} />
         )}
-        {tab === "ajustes" && <AuthSettings />}
+        {tab === "ajustes" && (
+          <div className="space-y-6">
+            <PromotionsManager />
+            <AuthSettings />
+          </div>
+        )}
       </main>
     </div>
   );

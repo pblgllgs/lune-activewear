@@ -22,6 +22,9 @@ export interface OrderEmailData {
   city: string;
   items: OrderEmailItem[];
   subtotal: number;
+  promotionDiscount?: number;
+  promotionLabel?: string;
+  promotionPercent?: number;
   discount?: number;
   coupon?: string;
   notes?: string;
@@ -49,7 +52,14 @@ export function orderConfirmationEmail(order: OrderEmailData, siteUrl: string): 
       )}</strong> y ya lo estamos preparando.
     </p>
     ${renderItems(order.items)}
-    ${renderTotals({ subtotal: order.subtotal, discount: order.discount, coupon: order.coupon })}
+    ${renderTotals({
+      subtotal: order.subtotal,
+      promotionDiscount: order.promotionDiscount,
+      promotionLabel: order.promotionLabel,
+      promotionPercent: order.promotionPercent,
+      discount: order.discount,
+      coupon: order.coupon,
+    })}
     <div style="margin-top:26px;">
       ${renderInfoBlock([
         ["Entrega", `${escapeHtml(order.address)}<br />${escapeHtml(order.city)}`],
@@ -88,7 +98,14 @@ export function orderConfirmationEmail(order: OrderEmailData, siteUrl: string): 
         )}`
     ),
     "",
-    `Subtotal: ${formatCLP(order.subtotal)}`,
+    `Subtotal: ${formatCLP(order.subtotal + (order.promotionDiscount ?? 0))}`,
+    ...((order.promotionDiscount ?? 0) > 0
+      ? [
+          `Promoción${order.promotionLabel ? ` (${order.promotionLabel})` : ""}${
+            order.promotionPercent ? ` -${order.promotionPercent}%` : ""
+          }: -${formatCLP(order.promotionDiscount ?? 0)}`,
+        ]
+      : []),
     ...((order.discount ?? 0) > 0 ? [`Descuento${order.coupon ? ` (${order.coupon})` : ""}: -${formatCLP(order.discount ?? 0)}`] : []),
     `Total: ${formatCLP(Math.max(0, order.subtotal - (order.discount ?? 0)))}`,
     "",

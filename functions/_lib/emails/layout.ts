@@ -138,23 +138,40 @@ export function renderItems(items: OrderEmailItem[]): string {
 
 export function renderTotals(input: {
   subtotal: number;
+  promotionDiscount?: number;
+  promotionLabel?: string;
+  promotionPercent?: number;
   discount?: number;
   coupon?: string;
   shipping?: number;
 }): string {
+  const promotionDiscount = Math.max(0, Math.round(Number(input.promotionDiscount) || 0));
   const discount = Math.min(
     input.subtotal,
     Math.max(0, Math.round(Number(input.discount) || 0))
   );
   const shipping = typeof input.shipping === "number" ? input.shipping : 0;
+  const baseSubtotal = input.subtotal + promotionDiscount;
   const rows: string[] = [
     `<tr>
       <td style="padding:4px 0;font-family:${BODY};font-size:12px;color:${BRAND.muted};">Subtotal</td>
       <td style="padding:4px 0;font-family:${BODY};font-size:12px;color:${BRAND.text};text-align:right;">${formatCLP(
-        input.subtotal
+        baseSubtotal
       )}</td>
     </tr>`,
   ];
+
+  if (promotionDiscount > 0) {
+    const label = input.promotionLabel
+      ? `Promoción ${escapeHtml(input.promotionLabel)}${input.promotionPercent ? ` (-${input.promotionPercent}%)` : ""}`
+      : "Promoción";
+    rows.push(`<tr>
+      <td style="padding:4px 0;font-family:${BODY};font-size:12px;color:${BRAND.muted};">${label}</td>
+      <td style="padding:4px 0;font-family:${BODY};font-size:12px;color:${BRAND.text};text-align:right;">-${formatCLP(
+        promotionDiscount
+      )}</td>
+    </tr>`);
+  }
 
   if (discount > 0 || input.coupon) {
     const label = input.coupon ? `Descuento (${escapeHtml(input.coupon)})` : "Descuento";

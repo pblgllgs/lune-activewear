@@ -67,18 +67,36 @@ export function SalesManager() {
     [orders]
   );
 
-  const totalRevenue = useMemo(() => sales.reduce((sum, o) => sum + o.subtotal, 0), [sales]);
+  const orderNet = (o: Order) => Math.max(0, o.subtotal - (o.discount ?? 0));
+  const orderPromo = (o: Order) => Math.max(0, o.promotionDiscount ?? 0);
+  const orderCoupon = (o: Order) => Math.max(0, o.discount ?? 0);
+  const orderBase = (o: Order) => o.subtotal + orderPromo(o);
+
+  const totalRevenue = useMemo(() => sales.reduce((sum, o) => sum + orderNet(o), 0), [sales]);
+  const totalPromotionDiscount = useMemo(
+    () => sales.reduce((sum, o) => sum + orderPromo(o), 0),
+    [sales]
+  );
+  const totalCouponDiscount = useMemo(
+    () => sales.reduce((sum, o) => sum + orderCoupon(o), 0),
+    [sales]
+  );
   const totalUnits = useMemo(
     () => sales.reduce((sum, o) => sum + o.items.reduce((s, i) => s + i.qty, 0), 0),
     [sales]
   );
 
   const byMonth = useMemo(() => {
-    const map = new Map<string, { key: string; total: number; count: number; units: number }>();
+    const map = new Map<
+      string,
+      { key: string; total: number; promo: number; coupon: number; count: number; units: number }
+    >();
     for (const order of sales) {
       const key = monthKey(saleDate(order));
-      const entry = map.get(key) ?? { key, total: 0, count: 0, units: 0 };
-      entry.total += order.subtotal;
+      const entry = map.get(key) ?? { key, total: 0, promo: 0, coupon: 0, count: 0, units: 0 };
+      entry.total += orderNet(order);
+      entry.promo += orderPromo(order);
+      entry.coupon += orderCoupon(order);
       entry.count += 1;
       entry.units += order.items.reduce((s, i) => s + i.qty, 0);
       map.set(key, entry);
@@ -129,28 +147,32 @@ export function SalesManager() {
     doc.setFontSize(16);
     doc.text(`Reporte de ventas — ${label}`, 14, 18);
     doc.setFontSize(10);
-    const monthTotal = monthSales.reduce((s, o) => s + o.subtotal, 0);
+    const monthTotal = monthSales.reduce((s, o) => s + orderNet(o), 0);
+    const monthPromo = monthSales.reduce((s, o) => s + orderPromo(o), 0);
+    const monthCoupon = monthSales.reduce((s, o) => s + orderCoupon(o), 0);
     const monthUnits = monthSales.reduce((s, o) => s + o.items.reduce((a, i) => a + i.qty, 0), 0);
     doc.text(
-      `Órdenes: ${monthSales.length}   Unidades: ${monthUnits}   Total: ${formatCLP(monthTotal)}`,
+      `Órdenes: ${monthSales.length}   Unidades: ${monthUnits}   Promociones: -${formatCLP(monthPromo)}   Cupones: -${formatCLP(monthCoupon)}   Total neto: ${formatCLP(monthTotal)}`,
       14,
       26
     );
 
     autoTable(doc, {
       startY: 32,
-      head: [["Fecha", "Código", "Clienta", "Productos", "Unidades", "Total"]],
+      head: [["Fecha", "Código", "Clienta", "Productos", "Uds", "Promo", "Cupón", "Total neto"]],
       body: monthSales.map((o) => [
         formatDate(saleDate(o)),
         o.code,
         o.customer.name || "-",
         o.items.map((i) => `${i.name} (${i.size}/${i.color}) x${i.qty}`).join("; "),
         String(o.items.reduce((s, i) => s + i.qty, 0)),
-        formatCLP(o.subtotal),
+        orderPromo(o) > 0 ? `-${formatCLP(orderPromo(o))}` : "-",
+        orderCoupon(o) > 0 ? `-${formatCLP(orderCoupon(o))}${o.coupon ? ` (${o.coupon})` : ""}` : "-",
+        formatCLP(orderNet(o)),
       ]),
-      styles: { fontSize: 8, cellWidth: "wrap" },
+      styles: { fontSize: 7, cellWidth: "wrap" },
       headStyles: { fillColor: [78, 52, 46] },
-      columnStyles: { 3: { cellWidth: 70 } },
+      columnStyles: { 3: { cellWidth: 55 } },
     });
 
     doc.save(`ventas-${key}.pdf`);
@@ -166,14 +188,14 @@ export function SalesManager() {
     doc.text("Reporte de ventas por producto", 14, 18);
     doc.setFontSize(10);
     doc.text(
-      `Productos: ${byProduct.length}   Unidades vendidas: ${totalUnits}   Total: ${formatCLP(totalRevenue)}`,
+      `Productos: ${byProduct.length}   Unidades: ${totalUnits}   Promos: -${formatCLP(totalPromotionDiscount)}   Cupones: -${formatCLP(totalCouponDiscount)}   Total neto: ${formatCLP(totalRevenue)}`,
       14,
       26
     );
 
     autoTable(doc, {
       startY: 32,
-      head: [["#", "Producto", "Unidades vendidas", "Ingresos"]],
+      head: [["#", "Producto", "Unidades vendidas", "Ingresos (con promo, antes de cupón)"]],
       body: byProduct.map((p, i) => [String(i + 1), p.name, String(p.qty), formatCLP(p.revenue)]),
       styles: { fontSize: 9 },
       headStyles: { fillColor: [78, 52, 46] },
@@ -188,11 +210,26 @@ export function SalesManager() {
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         <Card>
           <CardContent className="p-4">
-            <p className="text-[10px] uppercase tracking-wider2 text-muted-foreground">Ingresos (ventas realizadas)</p>
+            <p className="text-[10px] uppercase tracking-wider2 text-muted-foreground">Ingresos netos</p>
             <p className="mt-1 font-display text-2xl">{formatCLP(totalRevenue)}</p>
+            <p className="text-[11px] text-muted-foreground">Ventas realizadas</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <p className="text-[10px] uppercase tracking-wider2 text-muted-foreground">Promociones</p>
+            <p className="mt-1 font-display text-2xl">{formatCLP(totalPromotionDiscount)}</p>
+            <p className="text-[11px] text-muted-foreground">Descuento global aplicado</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <p className="text-[10px] uppercase tracking-wider2 text-muted-foreground">Cupones</p>
+            <p className="mt-1 font-display text-2xl">{formatCLP(totalCouponDiscount)}</p>
+            <p className="text-[11px] text-muted-foreground">Descuento por cupones</p>
           </CardContent>
         </Card>
         <Card>
@@ -218,6 +255,66 @@ export function SalesManager() {
         </Card>
       </div>
 
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg">Totales de ventas</CardTitle>
+          <CardDescription>
+            Desglose de ventas realizadas. El total neto cuadra: subtotal base − promociones − cupones.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[520px] text-sm">
+              <thead>
+                <tr className="border-b text-left text-[11px] uppercase tracking-wider2 text-muted-foreground">
+                  <th className="py-2 pr-3 font-medium">Período</th>
+                  <th className="py-2 pr-3 text-right font-medium">Ventas</th>
+                  <th className="py-2 pr-3 text-right font-medium">Subtotal base</th>
+                  <th className="py-2 pr-3 text-right font-medium">Promociones</th>
+                  <th className="py-2 pr-3 text-right font-medium">Cupones</th>
+                  <th className="py-2 text-right font-medium">Total neto</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {byMonth.map((m) => {
+                  const base = m.total + m.promo + m.coupon;
+                  return (
+                    <tr key={m.key}>
+                      <td className="py-2 pr-3 capitalize">{monthLabel(m.key)}</td>
+                      <td className="py-2 pr-3 text-right tabular-nums">{m.count}</td>
+                      <td className="py-2 pr-3 text-right tabular-nums">{formatCLP(base)}</td>
+                      <td className="py-2 pr-3 text-right tabular-nums text-primary">
+                        {m.promo > 0 ? `-${formatCLP(m.promo)}` : formatCLP(0)}
+                      </td>
+                      <td className="py-2 pr-3 text-right tabular-nums text-primary">
+                        {m.coupon > 0 ? `-${formatCLP(m.coupon)}` : formatCLP(0)}
+                      </td>
+                      <td className="py-2 text-right font-medium tabular-nums">{formatCLP(m.total)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr className="border-t-2 font-medium">
+                  <td className="py-3 pr-3">Total</td>
+                  <td className="py-3 pr-3 text-right tabular-nums">{sales.length}</td>
+                  <td className="py-3 pr-3 text-right tabular-nums">
+                    {formatCLP(totalRevenue + totalPromotionDiscount + totalCouponDiscount)}
+                  </td>
+                  <td className="py-3 pr-3 text-right tabular-nums text-primary">
+                    {totalPromotionDiscount > 0 ? `-${formatCLP(totalPromotionDiscount)}` : formatCLP(0)}
+                  </td>
+                  <td className="py-3 pr-3 text-right tabular-nums text-primary">
+                    {totalCouponDiscount > 0 ? `-${formatCLP(totalCouponDiscount)}` : formatCLP(0)}
+                  </td>
+                  <td className="py-3 text-right tabular-nums">{formatCLP(totalRevenue)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </CardContent>
+      </Card>
+
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
@@ -242,7 +339,12 @@ export function SalesManager() {
                       style={{ width: `${Math.max(4, (m.total / maxMonthTotal) * 100)}%` }}
                     />
                   </div>
-                  <p className="text-[11px] text-muted-foreground">{m.count} ventas · {m.units} uds</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {m.count} ventas · {m.units} uds
+                    {(m.promo > 0 || m.coupon > 0) && (
+                      <> · Promos -{formatCLP(m.promo)} · Cupones -{formatCLP(m.coupon)}</>
+                    )}
+                  </p>
                 </div>
               ))
             )}
@@ -351,7 +453,7 @@ export function SalesManager() {
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-medium">{order.code}</span>
-                          <Badge variant="secondary">{formatCLP(order.subtotal)}</Badge>
+                          <Badge variant="secondary">{formatCLP(orderNet(order))}</Badge>
                         </div>
                         <p className="mt-1 truncate text-xs text-muted-foreground">
                           {order.customer.name || "Clienta"} · {formatDate(saleDate(order))} · {units} uds
@@ -376,6 +478,25 @@ export function SalesManager() {
                               <span className="shrink-0 font-medium">{formatCLP(item.price * item.qty)}</span>
                             </div>
                           ))}
+                        </div>
+                        <div className="mt-3 space-y-1 border-t pt-2 text-xs">
+                          <div className="flex justify-between"><span className="text-muted-foreground">Subtotal</span><span>{formatCLP(orderBase(order))}</span></div>
+                          {orderPromo(order) > 0 && (
+                            <div className="flex justify-between text-primary">
+                              <span>Promoción{order.promotionLabel ? ` (${order.promotionLabel})` : ""}</span>
+                              <span>-{formatCLP(orderPromo(order))}</span>
+                            </div>
+                          )}
+                          {orderCoupon(order) > 0 && (
+                            <div className="flex justify-between text-primary">
+                              <span>Cupón{order.coupon ? ` (${order.coupon})` : ""}</span>
+                              <span>-{formatCLP(orderCoupon(order))}</span>
+                            </div>
+                          )}
+                          <div className="flex justify-between font-medium">
+                            <span>Total</span>
+                            <span>{formatCLP(orderNet(order))}</span>
+                          </div>
                         </div>
                         {order.notes && (
                           <p className="mt-2 text-xs text-muted-foreground">Notas: {order.notes}</p>

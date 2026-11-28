@@ -33,6 +33,9 @@ export function normalizeOrderForEmail(data: Record<string, unknown>): OrderEmai
 
   const subtotal = num(data.subtotal);
   const discount = Math.min(subtotal, Math.max(0, Math.round(Number(data.discount) || 0)));
+  const promotionDiscount = Math.max(0, Math.round(Number(data.promotionDiscount) || 0));
+  const promotionLabel = str(data.promotionLabel) || undefined;
+  const promotionPercent = Math.max(0, Math.round(Number(data.promotionPercent) || 0)) || undefined;
   return {
     code: str(data.code) || "LUNÉ",
     status: str(data.status) || "pendiente",
@@ -45,6 +48,9 @@ export function normalizeOrderForEmail(data: Record<string, unknown>): OrderEmai
       ? data.items.map(normalizeItem).filter((item): item is OrderEmailItem => item !== null)
       : [],
     subtotal,
+    ...(promotionDiscount > 0 ? { promotionDiscount } : {}),
+    ...(promotionLabel ? { promotionLabel } : {}),
+    ...(promotionPercent ? { promotionPercent } : {}),
     ...(discount > 0 ? { discount } : {}),
     coupon: str(data.coupon) || undefined,
     notes: str(data.notes) || undefined,

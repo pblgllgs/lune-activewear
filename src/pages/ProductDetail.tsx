@@ -41,6 +41,8 @@ import {
   normalizeCouponCode,
   validateCouponCode,
 } from "@/lib/coupons";
+import { applyPromotionPrice, isPromotionActive } from "@/lib/promotions";
+import { usePromotion } from "@/lib/use-promotion";
 import { useContact } from "@/lib/use-contact";
 import { richTextToDisplayHtml, richTextToPlainText } from "@/lib/rich-text";
 import { usePagination } from "@/lib/use-pagination";
@@ -78,6 +80,8 @@ export default function ProductDetail() {
   const { has: isFavorite, toggle: toggleFavorite } = useWishlist();
   const { whatsappLink } = useContact();
   const { user, displayName } = useAuth();
+  const promo = usePromotion();
+  const activePromo = isPromotionActive(promo) ? promo : null;
 
   const [product, setProduct] = useState<Product | null>(null);
   const [related, setRelated] = useState<Product[]>([]);
@@ -323,6 +327,8 @@ export default function ProductDetail() {
     );
   }
 
+  const effectivePrice = activePromo ? applyPromotionPrice(product.price, promo) : product.price;
+  const promoPerUnit = Math.max(0, product.price - effectivePrice);
   const discount = discountPercent(product.price, product.compareAtPrice);
   const sameCategory = related.filter((p) => p.category === product.category).slice(0, 4);
   const suggestions = sameCategory.length > 0 ? sameCategory : related.slice(0, 4);
@@ -331,8 +337,14 @@ export default function ProductDetail() {
   const currentStock = sizeStock(product, size, color);
   const soldOutSizes = product.sizes.filter((s) => isSizeSoldOut(product, s, color));
   const favorite = isFavorite(product.id);
+  const referencePrice =
+    product.compareAtPrice && product.compareAtPrice > effectivePrice
+      ? product.compareAtPrice
+      : promoPerUnit > 0
+        ? product.price
+        : undefined;
 
-  const selectionAmount = product.price * qty;
+  const selectionAmount = effectivePrice * qty;
   const appliedIssue = appliedCoupon ? couponValidity(appliedCoupon, selectionAmount) : "";
   const appliedDiscount =
     appliedCoupon && !appliedIssue ? couponDiscount(appliedCoupon, selectionAmount) : 0;
@@ -484,7 +496,12 @@ export default function ProductDetail() {
       `Talla: ${size}`,
       `Color: ${color}`,
       `Cantidad: ${qty}`,
-      `Precio: ${formatCLP(product.price * qty)}`,
+      ...(activePromo && promoPerUnit > 0
+        ? [
+            `Precio: ${formatCLP(effectivePrice * qty)} (antes ${formatCLP(product.price * qty)})`,
+            `Promoción: -${activePromo.percent}% ${activePromo.label}`,
+          ]
+        : [`Precio: ${formatCLP(product.price * qty)}`]),
     ].join("\n");
     window.open(whatsappLink(text), "_blank", "noopener,noreferrer");
   };
@@ -831,7 +848,7 @@ export default function ProductDetail() {
           <div className="mt-4 hidden lg:block">
             <div className="flex flex-wrap items-center gap-3">
               <span className="font-display text-2xl">
-                {formatCLP(appliedDiscount > 0 ? selectionTotal : product.price * (appliedDiscount > 0 ? qty : 1))}
+                {formatCLP(appliedDiscount > 0 ? selectionTotal : effectivePrice * qty)}
               </span>
               {appliedDiscount > 0 ? (
                 <>
@@ -843,19 +860,31 @@ export default function ProductDetail() {
                   </span>
                 </>
               ) : (
-                discount > 0 &&
-                product.compareAtPrice && (
+                referencePrice && (
                   <>
                     <span className="text-sm text-muted-foreground line-through">
-                      {formatCLP(product.compareAtPrice)}
+                      {formatCLP(referencePrice * qty)}
                     </span>
-                    <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] uppercase tracking-wider2">
-                      -{discount}%
-                    </span>
+                    {discount > 0 && (
+                      <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] uppercase tracking-wider2">
+                        -{discount}%
+                      </span>
+                    )}
                   </>
                 )
               )}
+              {activePromo && promoPerUnit > 0 && (
+                <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider2 text-primary">
+                  -{activePromo.percent}% {activePromo.label}
+                </span>
+              )}
             </div>
+            {activePromo && promoPerUnit > 0 && (
+              <p className="mt-1 text-xs text-primary">
+                Descuento adicional por {activePromo.label}: -{formatCLP(promoPerUnit * qty)}
+                {qty > 1 ? ` (${qty} uds.)` : ""}.
+              </p>
+            )}
             {appliedDiscount > 0 && appliedCoupon && (
               <p className="mt-1 text-xs text-primary">
                 Cupón <span className="font-medium">{appliedCoupon.code}</span> aplicado
@@ -1385,7 +1414,7 @@ export default function ProductDetail() {
                 {color} · Talla {size}
               </span>
               <span className="font-medium text-foreground">
-                {formatCLP(appliedDiscount > 0 ? selectionTotal : product.price * qty)}
+                {formatCLP(appliedDiscount > 0 ? selectionTotal : effectivePrice * qty)}
               </span>
               {appliedDiscount > 0 && appliedCoupon ? (
                 <>
@@ -1394,14 +1423,21 @@ export default function ProductDetail() {
                   </span>
                   <span className="line-through">{formatCLP(selectionAmount)}</span>
                 </>
-              ) : discount > 0 && product.compareAtPrice ? (
+              ) : referencePrice ? (
                 <>
-                  <span className="rounded-full bg-accent px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wider2 text-accent-foreground">
-                    -{discount}%
-                  </span>
-                  <span className="line-through">{formatCLP(product.compareAtPrice * qty)}</span>
+                  {discount > 0 && (
+                    <span className="rounded-full bg-accent px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wider2 text-accent-foreground">
+                      -{discount}%
+                    </span>
+                  )}
+                  <span className="line-through">{formatCLP(referencePrice * qty)}</span>
                 </>
               ) : null}
+              {activePromo && promoPerUnit > 0 && (
+                <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wider2 text-primary">
+                  -{activePromo.percent}% {activePromo.label}
+                </span>
+              )}
             </div>
             {product.colors.length > 0 && (
               <div className="mt-1 flex flex-wrap gap-1.5">

@@ -5,6 +5,8 @@ import { getProducts } from "@/lib/catalog";
 import { categoryLabel } from "@/lib/categories";
 import { matchesQuery } from "@/lib/search";
 import { formatCLP } from "@/lib/utils";
+import { applyPromotionPrice, isPromotionActive } from "@/lib/promotions";
+import { usePromotion } from "@/lib/use-promotion";
 import { ImageWithFallback } from "@/components/shop/ImageWithFallback";
 import type { Product } from "@/types/product";
 
@@ -22,6 +24,8 @@ export function SearchDialog({ open, onClose }: SearchDialogProps) {
   const [loading, setLoading] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
+  const promo = usePromotion();
+  const activePromo = isPromotionActive(promo) ? promo : null;
 
   useEffect(() => {
     if (!open) return;
@@ -169,7 +173,9 @@ export function SearchDialog({ open, onClose }: SearchDialogProps) {
                       </p>
                       <p className="truncate font-display text-base font-medium">{product.name}</p>
                     </div>
-                    <p className="shrink-0 text-sm font-medium">{formatCLP(product.price)}</p>
+                    <p className="shrink-0 text-sm font-medium">
+                      {formatCLP(activePromo ? applyPromotionPrice(product.price, promo) : product.price)}
+                    </p>
                   </Link>
                 </li>
               ))}

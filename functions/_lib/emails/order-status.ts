@@ -114,7 +114,14 @@ export function orderStatusEmail(
     ${reasonBlock}
     ${trackingBlock}
     ${renderItems(order.items)}
-    ${renderTotals({ subtotal: order.subtotal, discount: order.discount, coupon: order.coupon })}
+    ${renderTotals({
+      subtotal: order.subtotal,
+      promotionDiscount: order.promotionDiscount,
+      promotionLabel: order.promotionLabel,
+      promotionPercent: order.promotionPercent,
+      discount: order.discount,
+      coupon: order.coupon,
+    })}
     <div style="margin-top:26px;">
       ${renderInfoBlock([
         ["Estado", escapeHtml(copy.title)],
@@ -149,6 +156,13 @@ export function orderStatusEmail(
       (item) => `- ${item.name} (${item.color}, talla ${item.size}) x${item.qty}`
     ),
     "",
+    ...((order.promotionDiscount ?? 0) > 0
+      ? [
+          `Promoción${order.promotionLabel ? ` (${order.promotionLabel})` : ""}${
+            order.promotionPercent ? ` -${order.promotionPercent}%` : ""
+          }: -${formatCLP(order.promotionDiscount ?? 0)}`,
+        ]
+      : []),
     ...((order.discount ?? 0) > 0 ? [`Descuento${order.coupon ? ` (${order.coupon})` : ""}: -${formatCLP(order.discount ?? 0)}`] : []),
     `Total: ${formatCLP(Math.max(0, order.subtotal - (order.discount ?? 0)))}`,
     "",

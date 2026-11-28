@@ -20,6 +20,8 @@ import {
   totalStock,
 } from "@/lib/stock";
 import { discountPercent, formatCLP } from "@/lib/utils";
+import { applyPromotionPrice, isPromotionActive } from "@/lib/promotions";
+import { usePromotion } from "@/lib/use-promotion";
 import { richTextToDisplayHtml, richTextToPlainText } from "@/lib/rich-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -315,12 +317,22 @@ export function ProductPreview({ open, onClose, product, url }: ProductPreviewPr
 
 /** Réplica de la ficha de producto (`/producto/<slug>`) con los datos del borrador. */
 function DetailPreview({ product }: { product: Product }) {
+  const promo = usePromotion();
+  const activePromo = isPromotionActive(promo) ? promo : null;
+  const effectivePrice = activePromo ? applyPromotionPrice(product.price, promo) : product.price;
+  const promoPerUnit = Math.max(0, product.price - effectivePrice);
   const discount = discountPercent(product.price, product.compareAtPrice);
   const soldOut = isSoldOut(product);
   const size = product.sizes.find((s) => !isSizeSoldOut(product, s)) ?? product.sizes[0] ?? "";
   const color = product.colors[0]?.name ?? "Único";
   const currentStock = size ? sizeStock(product, size) : null;
   const images = product.images.length ? product.images : [""];
+  const referencePrice =
+    product.compareAtPrice && product.compareAtPrice > effectivePrice
+      ? product.compareAtPrice
+      : promoPerUnit > 0
+        ? product.price
+        : undefined;
 
   return (
     <div className="pointer-events-none">
@@ -343,6 +355,9 @@ function DetailPreview({ product }: { product: Product }) {
             <div className="absolute left-4 top-4 flex flex-col gap-1.5">
               {product.isNew && <Badge variant="accent">Nuevo</Badge>}
               {discount > 0 && <Badge>-{discount}%</Badge>}
+              {activePromo && promoPerUnit > 0 && (
+                <Badge variant="destructive">-{activePromo.percent}% {activePromo.label}</Badge>
+              )}
               {soldOut && <Badge variant="secondary">Agotado</Badge>}
             </div>
           </div>
@@ -376,19 +391,29 @@ function DetailPreview({ product }: { product: Product }) {
             </p>
           )}
 
-          <div className="mt-4 flex items-center gap-3">
-            <span className="font-display text-2xl">{formatCLP(product.price)}</span>
-            {discount > 0 && product.compareAtPrice && (
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <span className="font-display text-2xl">{formatCLP(effectivePrice)}</span>
+            {referencePrice && (
               <>
                 <span className="text-sm text-muted-foreground line-through">
-                  {formatCLP(product.compareAtPrice)}
+                  {formatCLP(referencePrice)}
                 </span>
-                <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] uppercase tracking-wider2">
-                  -{discount}%
-                </span>
+                {discount > 0 && (
+                  <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] uppercase tracking-wider2">
+                    -{discount}%
+                  </span>
+                )}
               </>
             )}
+            {activePromo && promoPerUnit > 0 && (
+              <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider2 text-primary">
+                -{activePromo.percent}% {activePromo.label}
+              </span>
+            )}
           </div>
+          {activePromo && promoPerUnit > 0 && (
+            <p className="mt-1 text-xs text-primary">Descuento adicional por {activePromo.label}</p>
+          )}
 
           <div
             className="rich-text mt-5 text-sm leading-relaxed text-muted-foreground"

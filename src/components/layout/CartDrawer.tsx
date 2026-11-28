@@ -10,6 +10,7 @@ import { useContact } from "@/lib/use-contact";
 import { isFirebaseConfigured } from "@/lib/firebase";
 import { createOrder } from "@/lib/orders";
 import { formatCLP } from "@/lib/utils";
+import { applyPromotionPrice } from "@/lib/promotions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -33,6 +34,9 @@ export function CartDrawer() {
   const {
     items,
     count,
+    baseSubtotal,
+    promotion,
+    promotionDiscount,
     subtotal,
     total,
     appliedCoupon,
@@ -155,14 +159,17 @@ export function CartDrawer() {
     const lines = [
       code ? `🛍️ Nueva orden ${code}` : "Hola LUNÉ! Quiero hacer un pedido:",
       "",
-      ...items.map(
-        (item, index) =>
-          `${index + 1}. ${item.name} — Talla ${item.size} · ${item.color} × ${item.qty} — ${formatCLP(item.price * item.qty)}`
-      ),
+      ...items.map((item, index) => {
+        const unit = applyPromotionPrice(item.price, promotion);
+        return `${index + 1}. ${item.name} — Talla ${item.size} · ${item.color} × ${item.qty} — ${formatCLP(unit * item.qty)}`;
+      }),
       "",
-      `Subtotal: ${formatCLP(subtotal)}`,
+      `Subtotal: ${formatCLP(baseSubtotal)}`,
+      ...(promotion && promotionDiscount > 0
+        ? [`Promoción ${promotion.label} (-${promotion.percent}%): -${formatCLP(promotionDiscount)}`]
+        : []),
       ...(couponCode
-        ? [`Cupón: ${couponCode}`, `Descuento: -${formatCLP(effectiveDiscount)}`]
+        ? [`Cupón: ${couponCode}`, `Descuento cupón: -${formatCLP(effectiveDiscount)}`]
         : appliedCoupon
           ? [`Cupón: ${appliedCoupon.code} (no aplica: ${couponIssue || "revisar"})`]
           : []),
@@ -214,9 +221,16 @@ export function CartDrawer() {
             size: item.size,
             color: item.color,
             qty: item.qty,
-            price: item.price,
+            price: applyPromotionPrice(item.price, promotion),
           })),
           subtotal,
+          ...(promotion && promotionDiscount > 0
+            ? {
+                promotionDiscount,
+                promotionLabel: promotion.label,
+                promotionPercent: promotion.percent,
+              }
+            : {}),
           discount: hasValidCoupon ? effectiveDiscount : 0,
           coupon: hasValidCoupon ? appliedCoupon?.code : undefined,
           notes: customer.notes.trim() || undefined,
@@ -361,7 +375,9 @@ export function CartDrawer() {
                             <Plus className="h-3 w-3" />
                           </button>
                         </div>
-                        <p className="text-sm font-medium">{formatCLP(item.price * item.qty)}</p>
+                        <p className="text-sm font-medium">
+                          {formatCLP(applyPromotionPrice(item.price, promotion) * item.qty)}
+                        </p>
                       </div>
                     </div>
                   </li>
@@ -373,8 +389,16 @@ export function CartDrawer() {
               <div className="space-y-1 text-sm">
                 <div className="flex items-center justify-between">
                   <span className="text-muted-foreground">Subtotal</span>
-                  <span>{formatCLP(subtotal)}</span>
+                  <span>{formatCLP(baseSubtotal)}</span>
                 </div>
+                {promotion && promotionDiscount > 0 && (
+                  <div className="flex items-center justify-between text-primary">
+                    <span className="flex items-center gap-1.5">
+                      <Tag className="h-3.5 w-3.5" /> {promotion.label} (-{promotion.percent}%)
+                    </span>
+                    <span>-{formatCLP(promotionDiscount)}</span>
+                  </div>
+                )}
                 {hasValidCoupon && appliedCoupon && (
                   <div className="flex items-center justify-between text-primary">
                     <span className="flex items-center gap-1.5">
@@ -473,15 +497,21 @@ export function CartDrawer() {
                       <span className="min-w-0 truncate text-muted-foreground">
                         {item.qty} × {item.name} · {item.size} · {item.color}
                       </span>
-                      <span className="shrink-0 font-medium">{formatCLP(item.price * item.qty)}</span>
+                      <span className="shrink-0 font-medium">{formatCLP(applyPromotionPrice(item.price, promotion) * item.qty)}</span>
                     </li>
                   ))}
                 </ul>
                 <div className="mt-3 space-y-1 border-t pt-2 text-sm">
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Subtotal</span>
-                    <span>{formatCLP(subtotal)}</span>
+                    <span>{formatCLP(baseSubtotal)}</span>
                   </div>
+                  {promotion && promotionDiscount > 0 && (
+                    <div className="flex justify-between text-primary">
+                      <span>{promotion.label} (-{promotion.percent}%)</span>
+                      <span>-{formatCLP(promotionDiscount)}</span>
+                    </div>
+                  )}
                   {hasValidCoupon && appliedCoupon && (
                     <div className="flex justify-between text-primary">
                       <span>Descuento ({appliedCoupon.code})</span>

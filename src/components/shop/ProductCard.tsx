@@ -6,6 +6,8 @@ import type { Product } from "@/types/product";
 import { categoryLabel } from "@/lib/categories";
 import { isLowStock, isSoldOut } from "@/lib/stock";
 import { discountPercent, formatCLP } from "@/lib/utils";
+import { applyPromotionPrice, isPromotionActive } from "@/lib/promotions";
+import { usePromotion } from "@/lib/use-promotion";
 import { useWishlist } from "@/context/WishlistContext";
 import { Badge } from "@/components/ui/badge";
 import { ImageWithFallback } from "@/components/shop/ImageWithFallback";
@@ -18,11 +20,22 @@ export function ProductCard({
   /** Color activo en los filtros: la tarjeta muestra su foto si existe. */
   color?: string;
 }) {
-  const discount = discountPercent(product.price, product.compareAtPrice);
+  const promo = usePromotion();
+  const activePromo = isPromotionActive(promo) ? promo : null;
+  const effectivePrice = activePromo ? applyPromotionPrice(product.price, promo) : product.price;
+  const promoDiscount = activePromo ? Math.max(0, product.price - effectivePrice) : 0;
+  const baseDiscount = discountPercent(product.price, product.compareAtPrice);
+  const discount = baseDiscount;
   const soldOut = isSoldOut(product);
   const lowStock = !soldOut && isLowStock(product);
   const { has, toggle } = useWishlist();
   const favorite = has(product.id);
+  const referencePrice =
+    product.compareAtPrice && product.compareAtPrice > effectivePrice
+      ? product.compareAtPrice
+      : promoDiscount > 0
+        ? product.price
+        : undefined;
 
   // Foto de la variante del color seleccionado; si no tiene, usa la principal.
   const variantImage = color
@@ -52,6 +65,9 @@ export function ProductCard({
           <div className="absolute left-3 top-3 flex flex-col items-start gap-1.5">
             {product.isNew && <Badge variant="accent">Nuevo</Badge>}
             {discount > 0 && <Badge>-{discount}%</Badge>}
+            {activePromo && promoDiscount > 0 && (
+              <Badge variant="destructive">-{activePromo.percent}% {activePromo.label}</Badge>
+            )}
             {soldOut && <Badge variant="secondary">Agotado</Badge>}
             {lowStock && <Badge variant="outline">Últimas unidades</Badge>}
           </div>
@@ -67,11 +83,16 @@ export function ProductCard({
           </p>
           <div className="mt-0.5 flex items-baseline justify-between gap-3">
             <h3 className="truncate font-display text-base font-medium">{product.name}</h3>
-            <p className="shrink-0 text-sm font-medium">{formatCLP(product.price)}</p>
+            <p className="shrink-0 text-sm font-medium">{formatCLP(effectivePrice)}</p>
           </div>
-          {discount > 0 && product.compareAtPrice && (
+          {referencePrice ? (
             <p className="mt-0.5 text-xs text-muted-foreground line-through">
-              {formatCLP(product.compareAtPrice)}
+              {formatCLP(referencePrice)}
+            </p>
+          ) : null}
+          {activePromo && promoDiscount > 0 && (
+            <p className="mt-0.5 text-[11px] font-medium text-primary">
+              Descuento adicional por {activePromo.label}
             </p>
           )}
         </div>

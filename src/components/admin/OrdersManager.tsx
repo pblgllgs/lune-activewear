@@ -1233,17 +1233,29 @@ export function OrdersManager({ products = [] }: { products?: Product[] }) {
                           </div>
                         </div>
 
-                        {(order.coupon || order.notes || (order.discount ?? 0) > 0) && (
+                        {(order.coupon || order.notes || (order.discount ?? 0) > 0 || (order.promotionDiscount ?? 0) > 0) && (
                           <div className="space-y-1 text-xs">
+                            {order.promotionLabel && (order.promotionDiscount ?? 0) > 0 && (
+                              <p>
+                                <span className="text-muted-foreground">Promoción: </span>
+                                {order.promotionLabel}
+                                {order.promotionPercent ? ` (-${order.promotionPercent}%)` : ""}
+                              </p>
+                            )}
                             {order.coupon && <p><span className="text-muted-foreground">Cupón: </span>{order.coupon}</p>}
                             {order.notes && <p><span className="text-muted-foreground">Notas: </span>{order.notes}</p>}
                           </div>
                         )}
 
                         <div className="space-y-1 border-t pt-3 text-[11px] text-muted-foreground">
-                          <p>Subtotal: {formatCLP(order.subtotal)}</p>
+                          <p>Subtotal: {formatCLP(order.subtotal + (order.promotionDiscount ?? 0))}</p>
+                          {(order.promotionDiscount ?? 0) > 0 && (
+                            <p>
+                              Promoción{order.promotionLabel ? ` (${order.promotionLabel})` : ""}: -{formatCLP(order.promotionDiscount ?? 0)}
+                            </p>
+                          )}
                           {(order.discount ?? 0) > 0 && (
-                            <p>Descuento{order.coupon ? ` (${order.coupon})` : ""}: -{formatCLP(order.discount ?? 0)}</p>
+                            <p>Descuento cupón{order.coupon ? ` (${order.coupon})` : ""}: -{formatCLP(order.discount ?? 0)}</p>
                           )}
                           <p className="font-medium text-foreground">
                             Total: {formatCLP(Math.max(0, order.subtotal - (order.discount ?? 0)))}

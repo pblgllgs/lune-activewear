@@ -80,6 +80,9 @@ export function normalizeOrder(id: string, data: Record<string, unknown>): Order
   const sourceRaw = str(data.source);
   const subtotal = Math.max(0, Math.round(Number(data.subtotal) || 0));
   const discount = Math.min(subtotal, Math.max(0, Math.round(Number(data.discount) || 0)));
+  const promotionDiscount = Math.max(0, Math.round(Number(data.promotionDiscount) || 0));
+  const promotionLabel = str(data.promotionLabel) || undefined;
+  const promotionPercent = Math.max(0, Math.round(Number(data.promotionPercent) || 0)) || undefined;
   return {
     id,
     code: str(data.code) || id.slice(0, 8).toUpperCase(),
@@ -91,6 +94,9 @@ export function normalizeOrder(id: string, data: Record<string, unknown>): Order
       ? data.items.map(normalizeItem).filter((item): item is OrderItem => item !== null)
       : [],
     subtotal,
+    ...(promotionDiscount > 0 ? { promotionDiscount } : {}),
+    ...(promotionLabel ? { promotionLabel } : {}),
+    ...(promotionPercent ? { promotionPercent } : {}),
     ...(discount > 0 ? { discount } : {}),
     coupon: str(data.coupon) || undefined,
     notes: str(data.notes) || undefined,
@@ -159,6 +165,9 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
     .map(normalizeItem)
     .filter((item): item is OrderItem => item !== null);
   const subtotal = calculateSubtotal(items);
+  const promotionDiscount = Math.max(0, Math.round(input.promotionDiscount ?? 0));
+  const promotionLabel = input.promotionLabel?.trim().slice(0, 80) || "";
+  const promotionPercent = Math.max(0, Math.round(input.promotionPercent ?? 0));
   const discount = Math.min(subtotal, Math.max(0, Math.round(input.discount ?? 0)));
   const coupon = input.coupon?.trim().toUpperCase() || "";
 
@@ -170,6 +179,9 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
     userId: input.userId ?? "",
     items,
     subtotal,
+    promotionDiscount,
+    promotionLabel,
+    promotionPercent,
     discount,
     coupon,
     notes: input.notes?.trim() || "",
@@ -188,6 +200,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
     metadata: {
       items: items.length,
       subtotal,
+      ...(promotionDiscount > 0 ? { promotionDiscount, promotionLabel, promotionPercent } : {}),
       ...(discount > 0 ? { discount, coupon } : {}),
       city: customer.city,
       source: "web",
@@ -210,6 +223,9 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
     ...(input.userId ? { userId: input.userId } : {}),
     items,
     subtotal,
+    ...(promotionDiscount > 0 ? { promotionDiscount } : {}),
+    ...(promotionLabel ? { promotionLabel } : {}),
+    ...(promotionPercent > 0 ? { promotionPercent } : {}),
     ...(discount > 0 ? { discount } : {}),
     coupon: coupon || undefined,
     notes: input.notes?.trim() || undefined,

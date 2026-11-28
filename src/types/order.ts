@@ -31,8 +31,14 @@ export interface Order {
   /** UID de Firebase si la compra se hizo con sesión iniciada. */
   userId?: string;
   items: OrderItem[];
-  /** Suma de los productos antes de descuentos. */
+  /** Suma de los productos antes de descuentos de cupón (ya con promoción aplicada). */
   subtotal: number;
+  /** Monto descontado por la promoción global (pesos). */
+  promotionDiscount?: number;
+  /** Motivo/evento de la promoción global (ej. "Black Friday"). */
+  promotionLabel?: string;
+  /** Porcentaje de la promoción global aplicada. */
+  promotionPercent?: number;
   /** Monto descontado por el cupón (pesos). */
   discount?: number;
   coupon?: string;
@@ -71,6 +77,9 @@ export interface CreateOrderInput {
   customer: OrderCustomer;
   items: OrderItem[];
   subtotal: number;
+  promotionDiscount?: number;
+  promotionLabel?: string;
+  promotionPercent?: number;
   discount?: number;
   coupon?: string;
   notes?: string;

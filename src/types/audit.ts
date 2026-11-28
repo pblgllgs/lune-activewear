@@ -40,7 +40,8 @@ export type AuditAction =
   | "settings.whatsapp"
   | "settings.maintenance"
   | "settings.content"
-  | "settings.admins";
+  | "settings.admins"
+  | "settings.promotion";
 
 /** Diferencia de un campo entre el estado anterior y el nuevo. */
 export interface AuditChange {

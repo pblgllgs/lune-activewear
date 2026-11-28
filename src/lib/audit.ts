@@ -64,6 +64,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "settings.maintenance": "Modo mantenimiento",
   "settings.content": "Contenido actualizado",
   "settings.admins": "Administradores actualizados",
+  "settings.promotion": "Promoción global actualizada",
 };
 
 /** Etiquetas legibles para las entidades afectadas. */
