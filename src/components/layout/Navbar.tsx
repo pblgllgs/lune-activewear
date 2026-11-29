@@ -66,7 +66,7 @@ export function Navbar() {
   return (
     <>
       <header className="sticky top-0 z-50 border-b border-border/70 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-      <div className="container grid h-20 grid-cols-[1fr_auto_1fr] items-center">
+      <div className="container relative flex h-20 items-center justify-between">
         {/* Navegación escritorio / hamburguesa móvil/tablet */}
         <nav className="hidden items-center gap-7 lg:flex">
           {links.map((link) => (
@@ -90,11 +90,13 @@ export function Navbar() {
           {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </button>
 
-        <Wordmark />
+        <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
+          <Wordmark />
+        </div>
 
         <div className="flex items-center justify-end gap-1">
           <div
-            className="relative"
+            className="relative hidden lg:block"
             onMouseEnter={() => setAccountMenuOpen(true)}
             onMouseLeave={() => setAccountMenuOpen(false)}
             onFocus={() => setAccountMenuOpen(true)}
