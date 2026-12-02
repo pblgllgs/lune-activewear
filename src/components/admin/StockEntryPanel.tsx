@@ -199,7 +199,7 @@ function DraftItemCard({
                   <span className="text-muted-foreground">{size}</span>
                   <input
                     type="number"
-                    min={-9999}
+                    min={0}
                     max={9999}
                     inputMode="numeric"
                     value={item.quantities[color]?.[size] ?? ""}
@@ -230,7 +230,11 @@ export function StockEntryPanel({
   products: Product[];
   suppliers: Supplier[];
   onCreateProduct?: (supplierId: string) => void;
-  onEditProduct?: (product: Product) => void;
+  onEditProduct?: (
+    product: Product,
+    entryQuantities: Record<string, Record<string, number>> | undefined,
+    onSaveQuantities: (quantities: Record<string, Record<string, number>>) => void
+  ) => void;
 }) {
   const [supplierId, setSupplierId] = useState("");
   const [entries, setEntries] = useState<SupplierPurchase[]>([]);
@@ -402,10 +406,28 @@ export function StockEntryPanel({
     });
   };
 
+  const openProductEdit = (product: Product) => {
+    onEditProduct?.(
+      product,
+      items.find((i) => i.productId === product.id)?.quantities,
+      (quantities) => {
+        setItems((current) => {
+          const exists = current.some((i) => i.productId === product.id);
+          if (exists) {
+            return current.map((i) =>
+              i.productId === product.id ? { ...i, name: product.name, quantities } : i
+            );
+          }
+          return [...current, { productId: product.id, name: product.name, quantities }];
+        });
+      }
+    );
+  };
+
   const setQuantity = (itemIndex: number, color: string, size: string, raw: string) => {
     const parsed = raw.trim() === "" || raw.trim() === "-" ? 0 : Math.floor(Number(raw));
     if (!Number.isFinite(parsed)) return;
-    const value = Math.min(9999, Math.max(-9999, parsed));
+    const value = Math.min(9999, Math.max(0, parsed));
     setItems((current) =>
       current.map((item, index) =>
         index === itemIndex
@@ -483,17 +505,12 @@ export function StockEntryPanel({
   const finalize = async () => {
     if (!active) return;
     if (items.length === 0) return toast.error("Agrega al menos un producto.");
-    if (totalUnits === 0) return toast.error("Ingresa al menos una unidad o ajuste.");
+    if (totalUnits === 0) return toast.error("Ingresa al menos una unidad.");
     if (file && !isUploadConfigured()) {
       toast.error("La subida de documentos no está configurada.");
       return;
     }
-    const action =
-      totalUnits > 0
-        ? `Se sumarán ${totalUnits} ${totalUnits === 1 ? "unidad" : "unidades"} al stock de la tienda.`
-        : `Se descontarán ${Math.abs(totalUnits)} ${
-            Math.abs(totalUnits) === 1 ? "unidad" : "unidades"
-          } del stock de la tienda.`;
+    const action = `Se sumarán ${totalUnits} ${totalUnits === 1 ? "unidad" : "unidades"} al stock de la tienda.`;
     const result = await Swal.fire({
       title: "¿Finalizar ingreso?",
       text: action,
@@ -561,8 +578,7 @@ export function StockEntryPanel({
         <CardTitle className="text-lg">Ingreso de stock</CardTitle>
         <CardDescription>
           Crea un ingreso, agrega productos mientras esté “En ingreso” y finalízalo para
-          que las unidades pasen al stock de la tienda. Usa cantidades negativas para
-          ajustes de inventario.
+          que las unidades pasen al stock de la tienda.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
@@ -822,7 +838,7 @@ export function StockEntryPanel({
                             </button>
                             <button
                               type="button"
-                              onClick={() => onEditProduct?.(product)}
+                              onClick={() => openProductEdit(product)}
                               className="max-w-[14rem] truncate py-1 pr-2.5 text-left hover:text-foreground"
                               title={`Editar ${product.name}`}
                             >
@@ -853,7 +869,7 @@ export function StockEntryPanel({
                               )
                             )
                           }
-                          onEdit={() => onEditProduct?.(product)}
+                          onEdit={() => openProductEdit(product)}
                         />
                       );
                     })}

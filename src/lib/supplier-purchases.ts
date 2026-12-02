@@ -48,7 +48,7 @@ function normalizeQuantities(value: unknown): Record<string, Record<string, numb
     for (const [size, qty] of Object.entries(sizes as Record<string, unknown>)) {
       if (typeof qty !== "number" || !Number.isFinite(qty) || qty === 0) continue;
       const n = Math.floor(qty);
-      bySize[size] = Math.max(-MAX_UNITS, Math.min(MAX_UNITS, n));
+      bySize[size] = Math.max(0, Math.min(MAX_UNITS, n));
     }
     if (Object.keys(bySize).length > 0) out[color] = bySize;
   }

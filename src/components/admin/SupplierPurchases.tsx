@@ -257,7 +257,7 @@ function PurchaseItemEditor({
                       <span className="text-muted-foreground">{size}</span>
                       <input
                         type="number"
-                        min={-9999}
+                        min={0}
                         max={9999}
                         inputMode="numeric"
                         value={item.quantities[color]?.[size] ?? ""}
@@ -388,7 +388,7 @@ export function SupplierPurchases({
   ) => {
     const parsed = raw.trim() === "" || raw.trim() === "-" ? 0 : Math.floor(Number(raw));
     if (!Number.isFinite(parsed)) return;
-    const value = Math.min(9999, Math.max(-9999, parsed));
+    const value = Math.min(9999, Math.max(0, parsed));
     setForm((current) => ({
       ...current,
       items: current.items.map((item, itemIndex) =>
@@ -478,7 +478,7 @@ export function SupplierPurchases({
     if (status === "received") {
       const units = form.items.reduce((total, item) => total + itemUnits(item), 0);
       if (units === 0) {
-        toast.error("Ingresa al menos una unidad o ajuste antes de finalizar.");
+        toast.error("Ingresa al menos una unidad antes de finalizar.");
         return;
       }
     }
@@ -546,15 +546,10 @@ export function SupplierPurchases({
   const finalize = async (purchase: SupplierPurchase) => {
     const units = purchase.items.reduce((total, item) => total + itemUnits(item), 0);
     if (units === 0) {
-      toast.error("Ingresa al menos una unidad o ajuste antes de finalizar.");
+      toast.error("Ingresa al menos una unidad antes de finalizar.");
       return;
     }
-    const action =
-      units > 0
-        ? `Se sumarán ${units} ${units === 1 ? "unidad" : "unidades"} al stock de la tienda.`
-        : `Se descontarán ${Math.abs(units)} ${
-            Math.abs(units) === 1 ? "unidad" : "unidades"
-          } del stock de la tienda.`;
+    const action = `Se sumarán ${units} ${units === 1 ? "unidad" : "unidades"} al stock de la tienda.`;
     const result = await Swal.fire({
       title: "¿Finalizar ingreso?",
       text: action,

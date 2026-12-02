@@ -297,12 +297,17 @@ function ProductForm({
   suppliers,
   initialSupplierId,
   onSaved,
+  stockEntry,
 }: {
   editing: Product | null;
   takenSkus: string[];
   suppliers: Supplier[];
   initialSupplierId?: string;
   onSaved?: (productId: string) => void;
+  stockEntry?: {
+    quantities?: Record<string, Record<string, number>>;
+    onSaveQuantities: (quantities: Record<string, Record<string, number>>) => void;
+  };
 }) {
   const [form, setForm] = useState(() => ({
     name: editing?.name ?? "",
@@ -388,6 +393,30 @@ function ProductForm({
       editing?.stockBySize ?? null
     );
   });
+  const [entryQuantities, setEntryQuantities] = useState<Record<string, Record<string, number>>>(() => {
+    if (!stockEntry) return {};
+    const initialSizes = editing?.sizes?.length ? editing.sizes : [];
+    const initialColors = editing?.colors?.length ? editing.colors : [{ name: "Negro", hex: "#000000" }];
+    const names = effectiveColorNames(initialColors);
+    const out: Record<string, Record<string, number>> = {};
+    for (const color of names) {
+      out[color] = {};
+      for (const size of initialSizes) out[color][size] = stockEntry.quantities?.[color]?.[size] ?? 0;
+    }
+    return out;
+  });
+  useEffect(() => {
+    if (!stockEntry) return;
+    setEntryQuantities((current) => {
+      const names = effectiveColorNames(colors);
+      const next: Record<string, Record<string, number>> = {};
+      for (const color of names) {
+        next[color] = {};
+        for (const size of sizes) next[color][size] = current[color]?.[size] ?? 0;
+      }
+      return next;
+    });
+  }, [stockEntry, colors, sizes]);
   const [images, setImages] = useState<DraftImage[]>(
     editing
       ? editing.images.map((url) => {
@@ -473,6 +502,21 @@ function ProductForm({
       return next;
     });
   };
+
+  const setEntryQty = (color: string, size: string, raw: string) => {
+    const parsed = raw.trim() === "" ? 0 : Math.floor(Number(raw));
+    if (!Number.isFinite(parsed)) return;
+    const value = Math.min(9999, Math.max(0, parsed));
+    setEntryQuantities((current) => ({
+      ...current,
+      [color]: { ...current[color], [size]: value },
+    }));
+  };
+
+  const totalEntryUnits = effectiveColorNames(colors).reduce(
+    (sum, color) => sum + sizes.reduce((s, size) => s + (entryQuantities[color]?.[size] ?? 0), 0),
+    0
+  );
 
   const totalUnits = effectiveColorNames(colors).reduce(
     (sum, color) =>
@@ -854,6 +898,7 @@ function ProductForm({
               console.warn("No se pudieron enviar los avisos de reposición.", error);
             });
         }
+        stockEntry?.onSaveQuantities(entryQuantities);
         onSaved?.(editing.id);
       } else {
         // El ID del documento es el slug: mantiene URLs limpias (/producto/<slug>)
@@ -901,6 +946,7 @@ function ProductForm({
               ? "Producto publicado correctamente."
               : "Borrador guardado correctamente."
         );
+        stockEntry?.onSaveQuantities(entryQuantities);
         if (onSaved) {
           onSaved(slug);
         } else {
@@ -1266,10 +1312,16 @@ function ProductForm({
 
             {sizes.length > 0 && (
               <div className="mt-4 space-y-4">
-                <div className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-800">
-                  El stock no se edita manualmente. Crea el producto y luego agrégalo a un ingreso
-                  de stock; las unidades se sumarán cuando el ingreso se finalice.
-                </div>
+                {stockEntry ? (
+                  <div className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-800">
+                    Mostrando stock actual. Ingresa la cantidad a agregar en este ingreso; se sumará al stock existente al finalizar el ingreso.
+                  </div>
+                ) : (
+                  <div className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-800">
+                    El stock no se edita manualmente. Crea el producto y luego agrégalo a un ingreso
+                    de stock; las unidades se sumarán cuando el ingreso se finalice.
+                  </div>
+                )}
                 {effectiveColorNames(colors).map((colorName) => {
                   const colorMeta = colors.find((c) => c.name.trim() === colorName);
                   const colorTotal = sizes.reduce(
@@ -1287,12 +1339,35 @@ function ProductForm({
                           <p className="text-sm font-medium">{colorName}</p>
                         </div>
                         <span className="text-xs text-muted-foreground">
-                          {colorTotal} {colorTotal === 1 ? "unidad" : "unidades"}
+                          Stock actual: {colorTotal} {colorTotal === 1 ? "unidad" : "unidades"}
                         </span>
                       </div>
-                      <div className="flex flex-wrap gap-1.5">
+                      <div className={stockEntry ? "space-y-2" : "flex flex-wrap gap-1.5"}>
                         {SIZE_OPTIONS.filter((size) => sizes.includes(size)).map((size) => {
                           const stock = stockByVariant[colorName]?.[size] ?? 0;
+                          if (stockEntry) {
+                            return (
+                              <div key={`${colorName}-${size}`} className="grid grid-cols-[auto_1fr_auto] items-center gap-2 text-xs">
+                                <span className="w-10 font-medium">{size}</span>
+                                <span className="text-muted-foreground">
+                                  Actual: <span className="tabular-nums text-foreground">{stock}</span>
+                                </span>
+                                <label className="inline-flex items-center gap-1.5">
+                                  <span className="text-muted-foreground">A agregar</span>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={9999}
+                                    inputMode="numeric"
+                                    value={entryQuantities[colorName]?.[size] ?? ""}
+                                    onChange={(e) => setEntryQty(colorName, size, e.target.value)}
+                                    placeholder="0"
+                                    className="h-8 w-20 rounded-md border bg-background px-2 text-center tabular-nums outline-none focus:border-primary [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                                  />
+                                </label>
+                              </div>
+                            );
+                          }
                           return (
                             <span
                               key={`${colorName}-${size}`}
@@ -1312,9 +1387,18 @@ function ProductForm({
                   );
                 })}
                 <p className="text-[11px] text-muted-foreground">
-                  Stock actual: <span className="font-medium text-foreground">{totalUnits}</span>{" "}
-                  {totalUnits === 1 ? "unidad" : "unidades"}. Para agregar stock, usa{" "}
-                  <span className="font-medium text-foreground">Ingreso de stock</span>.
+                  {stockEntry ? (
+                    <>
+                      A agregar en este ingreso: <span className="font-medium text-foreground">{totalEntryUnits}</span>{" "}
+                      {totalEntryUnits === 1 ? "unidad" : "unidades"}. Se sumarán al stock actual al finalizar.
+                    </>
+                  ) : (
+                    <>
+                      Stock actual: <span className="font-medium text-foreground">{totalUnits}</span>{" "}
+                      {totalUnits === 1 ? "unidad" : "unidades"}. Para agregar stock, usa{" "}
+                      <span className="font-medium text-foreground">Ingreso de stock</span>.
+                    </>
+                  )}
                 </p>
               </div>
             )}
@@ -1829,7 +1913,11 @@ export default function Admin() {
   const [editing, setEditing] = useState<Product | null>(null);
   const [creatingProduct, setCreatingProduct] = useState(false);
   const [productSupplierId, setProductSupplierId] = useState<string | undefined>();
-  const [entryEditingProduct, setEntryEditingProduct] = useState<Product | null>(null);
+  const [entryEditing, setEntryEditing] = useState<{
+    product: Product;
+    quantities?: Record<string, Record<string, number>>;
+    onSaveQuantities?: (quantities: Record<string, Record<string, number>>) => void;
+  } | null>(null);
   const [seeding, setSeeding] = useState(false);
   const [fillingSkus, setFillingSkus] = useState(false);
   const [productCategory, setProductCategory] = useState("todas");
@@ -2446,7 +2534,9 @@ export default function Admin() {
               setProductSupplierId(supplierId);
               setTab("productos");
             }}
-            onEditProduct={(product) => setEntryEditingProduct(product)}
+            onEditProduct={(product, quantities, onSaveQuantities) =>
+              setEntryEditing({ product, quantities, onSaveQuantities })
+            }
           />
         )}
 
@@ -2778,14 +2868,14 @@ export default function Admin() {
         {tab === "ajustes" && <AuthSettings />}
       </main>
 
-      {entryEditingProduct && (
+      {entryEditing && (
         <div
           className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/45 p-4 sm:p-6"
           role="dialog"
           aria-modal="true"
-          aria-label={`Editar ${entryEditingProduct.name}`}
+          aria-label={`Editar ${entryEditing.product.name}`}
           onClick={(event) => {
-            if (event.target === event.currentTarget) setEntryEditingProduct(null);
+            if (event.target === event.currentTarget) setEntryEditing(null);
           }}
         >
           <div className="relative my-4 w-full max-w-4xl">
@@ -2794,17 +2884,18 @@ export default function Admin() {
               variant="secondary"
               size="icon"
               className="absolute -top-3 -right-3 z-10 h-8 w-8 rounded-full shadow"
-              onClick={() => setEntryEditingProduct(null)}
+              onClick={() => setEntryEditing(null)}
               aria-label="Cerrar"
             >
               <X className="h-4 w-4" />
             </Button>
             <ProductForm
-              key={entryEditingProduct.id}
-              editing={entryEditingProduct}
+              key={entryEditing.product.id}
+              editing={entryEditing.product}
               takenSkus={takenSkus}
               suppliers={suppliers}
-              onSaved={() => setEntryEditingProduct(null)}
+              onSaved={() => setEntryEditing(null)}
+              stockEntry={entryEditing.onSaveQuantities ? { quantities: entryEditing.quantities, onSaveQuantities: entryEditing.onSaveQuantities } : undefined}
             />
           </div>
         </div>
