@@ -105,16 +105,28 @@ export function SuppliersManager({ products }: { products: Product[] }) {
     [products]
   );
 
+  /** Proveedor actual de cada producto (excluye el que se está editando). */
+  const ownerByProduct = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const supplier of suppliers) {
+      if (supplier.id === editingId) continue;
+      for (const productId of supplier.productIds) map.set(productId, supplier.name);
+    }
+    return map;
+  }, [suppliers, editingId]);
+
+  /** Solo se listan productos sin proveedor (o los ya elegidos en el formulario). */
   const filteredProducts = useMemo(() => {
     const term = query.trim().toLowerCase();
-    if (!term) return products;
-    return products.filter((product) =>
-      [product.name, product.sku ?? "", categoryLabel(product.category)]
+    return products.filter((product) => {
+      if (ownerByProduct.has(product.id) && !form.productIds.includes(product.id)) return false;
+      if (!term) return true;
+      return [product.name, product.sku ?? "", categoryLabel(product.category)]
         .join(" ")
         .toLowerCase()
-        .includes(term)
-    );
-  }, [products, query]);
+        .includes(term);
+    });
+  }, [products, query, ownerByProduct, form.productIds]);
 
   const supplierPagination = usePagination(suppliers, { pageSize: 10 });
   const selectorPagination = usePagination(filteredProducts, {
@@ -460,47 +472,53 @@ export function SuppliersManager({ products }: { products: Product[] }) {
                                     <p className="mt-1 text-[11px] text-muted-foreground">
                                       {categoryLabel(product.category)} · {formatCLP(product.price)}
                                     </p>
-                                    {product.colors.length > 0 && (
-                                      <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                                        {product.colors.map((color) => (
-                                          <span
-                                            key={color.name}
-                                            title={color.name}
-                                            className="h-3 w-3 rounded-full border border-primary/20"
-                                            style={{ backgroundColor: color.hex }}
-                                          />
-                                        ))}
-                                      </div>
-                                    )}
-                                    <div className="mt-1.5 space-y-1.5">
+                                    <div className="mt-1 space-y-0.5">
                                       {product.sizes.length === 0 ? (
-                                        <span className="text-[10px] text-muted-foreground">
-                                          Sin tallas
-                                        </span>
+                                        <div className="flex flex-wrap items-center gap-1">
+                                          {product.colors.map((color) => (
+                                            <span
+                                              key={color.name}
+                                              title={color.name}
+                                              className="h-2 w-2 rounded-full border border-primary/20"
+                                              style={{ backgroundColor: color.hex }}
+                                            />
+                                          ))}
+                                          <span className="text-[10px] text-muted-foreground">
+                                            Sin tallas
+                                          </span>
+                                        </div>
                                       ) : (
                                         stockColors(product).map((colorName) => {
-                                          const colors = stockColors(product);
+                                          const hex = product.colors.find(
+                                            (color) => color.name === colorName
+                                          )?.hex;
                                           return (
-                                            <div key={colorName}>
-                                              {colors.length > 1 && (
-                                                <p className="mb-0.5 text-[10px] font-medium text-muted-foreground">
-                                                  {colorName}
-                                                </p>
-                                              )}
-                                              <div className="flex flex-wrap gap-1">
-                                                {product.sizes.map((size) => {
-                                                  const stock = variantStock(product, size, colorName);
-                                                  return (
-                                                    <span
-                                                      key={`${colorName}-${size}`}
-                                                      className={`rounded border px-1 py-0.5 text-[10px] tabular-nums ${stockChipTone(stock)}`}
-                                                    >
-                                                      {size}{" "}
-                                                      <span className="font-medium">{stock ?? "—"}</span>
+                                            <div
+                                              key={colorName}
+                                              className="flex flex-wrap items-center gap-0.5"
+                                            >
+                                              {hex ? (
+                                                <span
+                                                  title={colorName}
+                                                  className="mr-0.5 h-2 w-2 shrink-0 rounded-full border border-primary/20"
+                                                  style={{ backgroundColor: hex }}
+                                                />
+                                              ) : null}
+                                              {product.sizes.map((size) => {
+                                                const stock = variantStock(product, size, colorName);
+                                                return (
+                                                  <span
+                                                    key={`${colorName}-${size}`}
+                                                    title={`${colorName} ${size}: ${stock ?? "—"}`}
+                                                    className={`rounded border px-0.5 py-px text-[9px] leading-3 tabular-nums ${stockChipTone(stock)}`}
+                                                  >
+                                                    {size}
+                                                    <span className="ml-0.5 font-medium">
+                                                      {stock ?? "—"}
                                                     </span>
-                                                  );
-                                                })}
-                                              </div>
+                                                  </span>
+                                                );
+                                              })}
                                             </div>
                                           );
                                         })
@@ -628,6 +646,10 @@ export function SuppliersManager({ products }: { products: Product[] }) {
                 <div className="flex flex-wrap items-end justify-between gap-2">
                   <div>
                     <Label>Productos que provee</Label>
+                    <p className="text-[11px] text-muted-foreground">
+                      Cada producto pertenece a un solo proveedor. Solo aparecen los productos sin
+                      proveedor.
+                    </p>
                     <p className="text-[11px] text-muted-foreground">
                       {form.productIds.length === 0
                         ? "Ningún producto seleccionado."

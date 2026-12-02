@@ -304,10 +304,7 @@ export default function Account() {
   return (
     <div className="container max-w-3xl py-12 md:py-16">
       <header>
-        <p className="text-[10px] uppercase tracking-brand text-muted-foreground md:text-[11px]">
-          LUNÉ Activewear
-        </p>
-        <h1 className="mt-3 font-display text-4xl font-medium tracking-tight md:text-5xl">
+        <h1 className="font-display text-4xl font-medium tracking-tight md:text-5xl">
           Mi cuenta
         </h1>
         {!loading && (

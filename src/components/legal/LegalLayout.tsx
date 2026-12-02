@@ -74,7 +74,6 @@ export function Table({
  * El índice se oculta en móvil para no empujar el texto hacia abajo.
  */
 export function LegalLayout({
-  eyebrow = "Legal",
   title,
   updated,
   navLabel,
@@ -83,7 +82,6 @@ export function LegalLayout({
   children,
   footer,
 }: {
-  eyebrow?: string;
   title: string;
   updated: string;
   navLabel: string;
@@ -113,8 +111,7 @@ export function LegalLayout({
       <div className="grid gap-10 lg:grid-cols-[15rem_1fr] lg:gap-16">
         {/* Índice */}
         <aside className="lg:sticky lg:top-28 lg:self-start">
-          <p className="text-[10px] uppercase tracking-brand text-muted-foreground">{eyebrow}</p>
-          <h1 className="mt-3 font-display text-3xl font-medium leading-tight tracking-tight md:text-4xl">
+          <h1 className="font-display text-3xl font-medium leading-tight tracking-tight md:text-4xl">
             {title}
           </h1>
           <p className="mt-3 text-xs text-muted-foreground">Última actualización: {updated}</p>

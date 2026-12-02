@@ -4,6 +4,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
   updateDoc,
 } from "firebase/firestore";
@@ -62,6 +63,38 @@ function payload(input: SupplierInput) {
   };
 }
 
+/**
+ * Un producto pertenece a un solo proveedor: al guardar, se quita de cualquier
+ * otro proveedor que lo tuviera asignado.
+ */
+async function detachProductsFromOtherSuppliers(
+  keepId: string,
+  productIds: string[]
+): Promise<void> {
+  if (!db || productIds.length === 0) return;
+  const ids = new Set(productIds);
+  const snap = await getDocs(collection(db, "suppliers"));
+  await Promise.all(
+    snap.docs
+      .filter((document) => document.id !== keepId)
+      .map((document) => {
+        const data = document.data();
+        const current = Array.isArray(data.productIds)
+          ? data.productIds.filter(
+              (value): value is string => typeof value === "string" && Boolean(value)
+            )
+          : [];
+        const next = current.filter((id) => !ids.has(id));
+        if (next.length === current.length) return null;
+        return updateDoc(document.ref, {
+          productIds: next,
+          updatedAt: new Date().toISOString(),
+        });
+      })
+      .filter((promise): promise is Promise<void> => promise !== null)
+  );
+}
+
 export async function createSupplier(input: SupplierInput): Promise<void> {
   if (!db) throw new Error("Firebase no está configurado.");
   const name = input.name.trim();
@@ -69,6 +102,7 @@ export async function createSupplier(input: SupplierInput): Promise<void> {
     ...payload(input),
     createdAt: new Date().toISOString(),
   });
+  await detachProductsFromOtherSuppliers(ref.id, input.productIds);
   void logAudit({
     action: "supplier.create",
     entity: "supplier",
@@ -90,6 +124,7 @@ export async function updateSupplier(id: string, input: SupplierInput): Promise<
   const before = beforeSnap.exists() ? normalizeSupplier(id, beforeSnap.data()) : null;
   const next = payload(input);
   await updateDoc(ref, next);
+  await detachProductsFromOtherSuppliers(id, next.productIds);
 
   void logAudit({
     action: "supplier.update",

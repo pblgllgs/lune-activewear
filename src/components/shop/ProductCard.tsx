@@ -3,7 +3,6 @@ import { toast } from "sonner";
 import { ArrowUpRight, Heart } from "lucide-react";
 import type { MouseEvent } from "react";
 import type { Product } from "@/types/product";
-import { categoryLabel } from "@/lib/categories";
 import { isLowStock, isSoldOut } from "@/lib/stock";
 import { discountPercent, formatCLP } from "@/lib/utils";
 import { applyPromotionPrice, isPromotionActive } from "@/lib/promotions";
@@ -15,10 +14,13 @@ import { ImageWithFallback } from "@/components/shop/ImageWithFallback";
 export function ProductCard({
   product,
   color,
+  showColors = false,
 }: {
   product: Product;
   /** Color activo en los filtros: la tarjeta muestra su foto si existe. */
   color?: string;
+  /** Muestra los colores disponibles bajo el nombre. */
+  showColors?: boolean;
 }) {
   const promo = usePromotion();
   const activePromo = isPromotionActive(promo) ? promo : null;
@@ -78,13 +80,22 @@ export function ProductCard({
         </div>
 
         <div className="mt-3">
-          <p className="text-[10px] uppercase tracking-wider2 text-muted-foreground">
-            {categoryLabel(product.category)}
-          </p>
-          <div className="mt-0.5 flex items-baseline justify-between gap-3">
+          <div className="flex items-baseline justify-between gap-3">
             <h3 className="truncate font-display text-base font-medium">{product.name}</h3>
             <p className="shrink-0 text-sm font-medium">{formatCLP(effectivePrice)}</p>
           </div>
+          {showColors && product.colors.length > 0 && (
+            <div className="mt-1.5 flex items-center gap-1">
+              {product.colors.slice(0, 5).map((item) => (
+                <span
+                  key={item.name}
+                  title={item.name}
+                  className="h-3.5 w-3.5 rounded-full border border-primary/20 ring-1 ring-background"
+                  style={{ backgroundColor: item.hex }}
+                />
+              ))}
+            </div>
+          )}
           {referencePrice ? (
             <p className="mt-0.5 text-xs text-muted-foreground line-through">
               {formatCLP(referencePrice)}

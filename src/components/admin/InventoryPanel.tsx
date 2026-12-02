@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Pagination } from "@/components/ui/pagination";
+import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -70,9 +71,11 @@ function stockSummary(product: Product): string {
 export function InventoryPanel({
   products,
   onEdit,
+  onToggleFlag,
 }: {
   products: Product[];
   onEdit: (product: Product) => void;
+  onToggleFlag: (product: Product, flag: "isNew" | "featured" | "bestSeller") => void;
 }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("todas");
@@ -478,13 +481,13 @@ export function InventoryPanel({
               <table className="w-full table-fixed border-collapse text-left text-sm">
                 <thead className="bg-secondary/60 text-[10px] uppercase tracking-wider2 text-muted-foreground">
                   <tr>
-                    <th scope="col" className="w-[52%] px-2 py-2 font-medium sm:px-3 md:w-[46%] lg:w-[44%]">
+                    <th scope="col" className="w-[40%] px-2 py-2 font-medium sm:px-3 sm:w-[38%] md:w-[34%] lg:w-[32%]">
                       Producto / stock
                     </th>
                     <th scope="col" className="hidden w-[14%] px-2 py-2 font-medium md:table-cell">
                       Categoría
                     </th>
-                    <th scope="col" className="w-[12%] px-2 py-2 text-right font-medium sm:w-[10%]">
+                    <th scope="col" className="w-[10%] px-2 py-2 text-right font-medium sm:w-[8%]">
                       Uds.
                     </th>
                     <th scope="col" className="hidden w-[10%] px-2 py-2 text-right font-medium lg:table-cell">
@@ -493,8 +496,11 @@ export function InventoryPanel({
                     <th scope="col" className="hidden w-[10%] px-2 py-2 text-right font-medium lg:table-cell">
                       Valor
                     </th>
-                    <th scope="col" className="w-[22%] px-2 py-2 font-medium sm:w-[18%] sm:px-3 md:w-[16%]">
+                    <th scope="col" className="w-[14%] px-2 py-2 font-medium sm:w-[13%]">
                       Estado
+                    </th>
+                    <th scope="col" className="w-[26%] px-2 py-2 font-medium sm:w-[23%] md:w-[17%]">
+                      Etiquetas
                     </th>
                     <th scope="col" className="w-[10%] px-2 py-2 sm:w-[8%]" />
                   </tr>
@@ -662,6 +668,37 @@ export function InventoryPanel({
                                 <PackageMinus className="h-4 w-4" />
                               </span>
                             ) : null}
+                          </div>
+                        </td>
+                        <td className="px-2 py-3 sm:px-3">
+                          <div className="space-y-1.5" onClick={(event) => event.stopPropagation()}>
+                            {(
+                              [
+                                { flag: "isNew", label: "Nuevo", checked: product.isNew === true },
+                                {
+                                  flag: "featured",
+                                  label: "Destacado",
+                                  checked: product.featured === true,
+                                },
+                                {
+                                  flag: "bestSeller",
+                                  label: "Más vendido",
+                                  checked: product.bestSeller === true,
+                                },
+                              ] as const
+                            ).map(({ flag, label, checked }) => (
+                              <div key={flag} className="flex items-center gap-1.5">
+                                <Switch
+                                  size="sm"
+                                  checked={checked}
+                                  onCheckedChange={() => onToggleFlag(product, flag)}
+                                  aria-label={`${label}: ${product.name}`}
+                                />
+                                <span className="truncate text-[10px] leading-tight text-muted-foreground">
+                                  {label}
+                                </span>
+                              </div>
+                            ))}
                           </div>
                         </td>
                         <td className="px-2 py-3 text-right">

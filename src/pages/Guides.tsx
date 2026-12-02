@@ -7,13 +7,6 @@ import { richTextToPlainText } from "@/lib/rich-text";
 import { useSeo } from "@/lib/seo";
 import type { Guide } from "@/types/guide";
 
-function formatDate(value?: string): string {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleDateString("es-CL", { day: "2-digit", month: "long", year: "numeric" });
-}
-
 export default function Guides() {
   const [guides, setGuides] = useState<Guide[]>([]);
   const [loading, setLoading] = useState(true);
@@ -48,8 +41,7 @@ export default function Guides() {
   return (
     <div className="container py-12">
       <header className="mx-auto max-w-2xl text-center">
-        <p className="text-[10px] uppercase tracking-brand text-muted-foreground">Contenido</p>
-        <h1 className="mt-2 font-display text-4xl font-medium tracking-tight">Guías y consejos</h1>
+        <h1 className="font-display text-4xl font-medium tracking-tight">Guías y consejos</h1>
         <p className="mt-3 text-sm text-muted-foreground">
           Tips para elegir tu activewear, encontrar tu talla ideal y crear outfits cómodos para entrenar.
         </p>
@@ -85,11 +77,6 @@ export default function Guides() {
                 )}
               </div>
               <div className="p-4">
-                {formatDate(guide.publishedAt || guide.updatedAt || guide.createdAt) && (
-                  <p className="text-[11px] uppercase tracking-wide text-muted-foreground">
-                    {formatDate(guide.publishedAt || guide.updatedAt || guide.createdAt)}
-                  </p>
-                )}
                 <h2 className="mt-1 font-display text-xl font-medium leading-snug group-hover:text-primary">
                   {guide.title}
                 </h2>

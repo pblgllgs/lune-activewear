@@ -796,10 +796,7 @@ export default function ProductDetail() {
 
         {/* Información */}
         <div className="min-w-0 lg:py-2">
-          <p className="text-[10px] uppercase tracking-brand text-muted-foreground">
-            {categoryLabel(product.category)}
-          </p>
-          <div className="mt-2 flex items-start justify-between gap-4">
+          <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
               <h1 className="hidden font-display text-3xl font-medium tracking-tight md:text-4xl lg:block">
                 {product.name}

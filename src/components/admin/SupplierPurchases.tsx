@@ -19,6 +19,7 @@ import {
   updatePurchase,
 } from "@/lib/supplier-purchases";
 import { deleteFromR2, isUploadConfigured, uploadToR2 } from "@/lib/upload";
+import { stockColors } from "@/lib/stock";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -27,12 +28,18 @@ import { Textarea } from "@/components/ui/textarea";
 import { usePagination } from "@/lib/use-pagination";
 import type { Product } from "@/types/product";
 import type { Supplier } from "@/types/supplier";
-import type { SupplierPurchase } from "@/types/supplier-purchase";
+import type { SupplierPurchase, SupplierPurchaseItem } from "@/types/supplier-purchase";
+
+type PurchaseItemDraft = {
+  productId?: string;
+  name: string;
+  quantities: Record<string, Record<string, number>>;
+};
 
 type FormState = {
   date: string;
   notes: string;
-  productNames: string[];
+  items: PurchaseItemDraft[];
   documentUrl: string;
   documentName: string;
   file: File | null;
@@ -61,12 +68,73 @@ function emptyForm(): FormState {
   return {
     date: todayIso(),
     notes: "",
-    productNames: [],
+    items: [],
     documentUrl: "",
     documentName: "",
     file: null,
     removeDocument: false,
   };
+}
+
+/** Tallas del producto (o una talla única si no tiene). */
+function productSizes(product: Product): string[] {
+  return product.sizes.length > 0 ? product.sizes : ["Único"];
+}
+
+/** Matriz de cantidades inicializada con lo que ya tuviera la compra. */
+function buildQuantities(
+  product: Product,
+  source?: Record<string, Record<string, number>>
+): Record<string, Record<string, number>> {
+  const quantities: Record<string, Record<string, number>> = {};
+  for (const color of stockColors(product)) {
+    quantities[color] = {};
+    for (const size of productSizes(product)) {
+      quantities[color][size] = source?.[color]?.[size] ?? 0;
+    }
+  }
+  return quantities;
+}
+
+function draftForProduct(product: Product, source?: Record<string, Record<string, number>>) {
+  return {
+    productId: product.id,
+    name: product.name,
+    quantities: buildQuantities(product, source),
+  };
+}
+
+function draftFromPurchaseItem(
+  item: SupplierPurchaseItem,
+  product?: Product
+): PurchaseItemDraft {
+  return product
+    ? draftForProduct(product, item.quantities)
+    : {
+        ...(item.productId ? { productId: item.productId } : {}),
+        name: item.productName,
+        quantities: item.quantities,
+      };
+}
+
+function itemUnits(item: Pick<SupplierPurchaseItem, "quantities">): number {
+  let total = 0;
+  for (const bySize of Object.values(item.quantities)) {
+    for (const qty of Object.values(bySize)) total += qty;
+  }
+  return total;
+}
+
+function variantBreakdown(quantities: Record<string, Record<string, number>>): string {
+  const parts: string[] = [];
+  for (const [color, bySize] of Object.entries(quantities)) {
+    for (const [size, qty] of Object.entries(bySize)) {
+      if (qty <= 0) continue;
+      const label = [color, size].filter((value) => value && value !== "Único").join(" ");
+      parts.push(label ? `${label}: ${qty}` : `${qty}`);
+    }
+  }
+  return parts.join(" · ");
 }
 
 const MAX_DOCUMENT_SIZE = 15 * 1024 * 1024;
@@ -111,36 +179,83 @@ export function SupplierPurchases({
 
   const purchasePagination = usePagination(purchases, { pageSize: 5 });
 
-  const addProductName = (value: string) => {
+  const totalFormUnits = form.items.reduce((total, item) => total + itemUnits(item), 0);
+
+  const addFreeItem = (value: string) => {
     const name = value.trim();
     if (!name) return;
+    const match = supplierProducts.find(
+      (product) => product.name.toLowerCase() === name.toLowerCase()
+    );
     setForm((current) => {
-      const exists = current.productNames.some(
-        (productName) => productName.toLowerCase() === name.toLowerCase()
+      const exists = current.items.some(
+        (item) =>
+          item.name.toLowerCase() === name.toLowerCase() ||
+          (match ? item.productId === match.id : false)
       );
       return exists
         ? current
-        : { ...current, productNames: [...current.productNames, name] };
+        : {
+            ...current,
+            items: [
+              ...current.items,
+              match ? draftForProduct(match) : { name, quantities: {} },
+            ],
+          };
     });
     setProductInput("");
   };
 
-  const removeProductName = (name: string) => {
+  const removeItem = (index: number) => {
     setForm((current) => ({
       ...current,
-      productNames: current.productNames.filter((productName) => productName !== name),
+      items: current.items.filter((_, itemIndex) => itemIndex !== index),
     }));
   };
 
   const toggleSupplierProduct = (product: Product) => {
-    const exists = form.productNames.some(
-      (name) => name.toLowerCase() === product.name.toLowerCase()
-    );
-    if (exists) {
-      removeProductName(form.productNames.find((name) => name.toLowerCase() === product.name.toLowerCase()) ?? product.name);
-    } else {
-      addProductName(product.name);
-    }
+    setForm((current) => {
+      const exists = current.items.some(
+        (item) =>
+          item.productId === product.id ||
+          item.name.toLowerCase() === product.name.toLowerCase()
+      );
+      return exists
+        ? {
+            ...current,
+            items: current.items.filter(
+              (item) =>
+                item.productId !== product.id &&
+                item.name.toLowerCase() !== product.name.toLowerCase()
+            ),
+          }
+        : { ...current, items: [...current.items, draftForProduct(product)] };
+    });
+  };
+
+  const setItemQuantity = (
+    index: number,
+    color: string,
+    size: string,
+    raw: string
+  ) => {
+    const parsed = raw.trim() === "" ? 0 : Math.floor(Number(raw));
+    if (!Number.isFinite(parsed)) return;
+    const value = Math.min(9999, Math.max(0, parsed));
+    setForm((current) => ({
+      ...current,
+      items: current.items.map((item, itemIndex) =>
+        itemIndex === index
+          ? {
+              ...item,
+              quantities: {
+                ...item.quantities,
+                [color]: { ...item.quantities[color], [size]: value },
+              },
+            }
+          : item
+      ),
+    }));
   };
 
   const openCreate = () => {
@@ -155,7 +270,16 @@ export function SupplierPurchases({
     setForm({
       date: purchase.date || todayIso(),
       notes: purchase.notes ?? "",
-      productNames: purchase.productNames,
+      items: purchase.items.map((item) =>
+        draftFromPurchaseItem(
+          item,
+          item.productId
+            ? productById.get(item.productId)
+            : supplierProducts.find(
+                (product) => product.name.toLowerCase() === item.productName.toLowerCase()
+              )
+        )
+      ),
       documentUrl: purchase.documentUrl ?? "",
       documentName: purchase.documentName ?? "",
       file: null,
@@ -186,7 +310,7 @@ export function SupplierPurchases({
       toast.error("Indica la fecha de la compra.");
       return;
     }
-    if (form.productNames.length === 0) {
+    if (form.items.length === 0) {
       toast.error("Agrega al menos un producto comprado.");
       return;
     }
@@ -211,7 +335,11 @@ export function SupplierPurchases({
       const input = {
         supplierId: supplier.id,
         date: form.date,
-        productNames: form.productNames,
+        items: form.items.map((item) => ({
+          ...(item.productId ? { productId: item.productId } : {}),
+          productName: item.name,
+          quantities: item.quantities,
+        })),
         documentUrl,
         documentName,
         notes: form.notes,
@@ -228,7 +356,7 @@ export function SupplierPurchases({
         void deleteFromR2(form.documentUrl).catch(() => {});
       }
 
-      toast.success(editingId ? "Compra actualizada." : "Compra registrada.");
+      toast.success(editingId ? "Compra actualizada." : "Compra registrada y stock actualizado.");
       closeForm();
     } catch (error) {
       if (uploadedUrl) void deleteFromR2(uploadedUrl).catch(() => {});
@@ -239,11 +367,12 @@ export function SupplierPurchases({
   };
 
   const remove = async (purchase: SupplierPurchase) => {
+    const units = purchase.items.reduce((total, item) => total + itemUnits(item), 0);
     const result = await Swal.fire({
       title: "¿Eliminar compra?",
       text: `Se eliminará la compra del ${formatDate(purchase.date)}${
         purchase.documentUrl ? " y su documento adjunto" : ""
-      }.`,
+      }${units > 0 ? `. Se devolverán ${units} ${units === 1 ? "unidad" : "unidades"} al stock` : ""}.`,
       icon: "warning",
       showCancelButton: true,
       confirmButtonText: "Sí, eliminar",
@@ -256,7 +385,7 @@ export function SupplierPurchases({
       await deletePurchase(supplier.id, purchase.id);
       if (purchase.documentUrl) void deleteFromR2(purchase.documentUrl).catch(() => {});
       if (editingId === purchase.id) closeForm();
-      toast.success("Compra eliminada.");
+      toast.success("Compra eliminada y stock ajustado.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "No se pudo eliminar la compra.");
     } finally {
@@ -292,7 +421,7 @@ export function SupplierPurchases({
                 {editingId ? "Editar compra" : "Nueva compra"}
               </p>
               <p className="text-[11px] text-muted-foreground">
-                Agrega los productos comprados y adjunta la factura o boleta.
+                Indica las unidades adquiridas por color y talla; se suman al stock del producto.
               </p>
             </div>
             <Button type="button" variant="ghost" size="icon" onClick={closeForm} title="Cerrar">
@@ -325,29 +454,96 @@ export function SupplierPurchases({
           </div>
 
           <div className="space-y-2">
-            <Label>Productos comprados</Label>
-            {form.productNames.length === 0 ? (
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <Label>Productos comprados</Label>
+              {form.items.length > 0 && (
+                <span className="text-[11px] text-muted-foreground">
+                  {form.items.length} {form.items.length === 1 ? "producto" : "productos"} ·{" "}
+                  {totalFormUnits} {totalFormUnits === 1 ? "unidad" : "unidades"}
+                </span>
+              )}
+            </div>
+
+            {form.items.length === 0 ? (
               <p className="rounded-md border border-dashed p-3 text-center text-xs text-muted-foreground">
                 Agrega al menos un producto.
               </p>
             ) : (
-              <div className="flex flex-wrap gap-1.5">
-                {form.productNames.map((name) => (
-                  <span
-                    key={name}
-                    className="inline-flex items-center gap-1 rounded-full border bg-secondary/60 px-2.5 py-1 text-xs"
-                  >
-                    {name}
-                    <button
-                      type="button"
-                      onClick={() => removeProductName(name)}
-                      className="text-muted-foreground transition hover:text-destructive"
-                      aria-label={`Quitar ${name}`}
+              <div className="space-y-2">
+                {form.items.map((item, index) => {
+                  const product = item.productId ? productById.get(item.productId) : undefined;
+                  const units = itemUnits(item);
+                  return (
+                    <div
+                      key={`${item.productId ?? item.name}-${index}`}
+                      className="rounded-md border bg-secondary/20 p-2.5"
                     >
-                      <X className="h-3 w-3" />
-                    </button>
-                  </span>
-                ))}
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="min-w-0 truncate text-xs font-medium">{item.name}</p>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span className="text-[10px] tabular-nums text-muted-foreground">
+                            {units} uds.
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => removeItem(index)}
+                            className="text-muted-foreground transition hover:text-destructive"
+                            aria-label={`Quitar ${item.name}`}
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {product ? (
+                        <div className="mt-2 space-y-1">
+                          {stockColors(product).map((color) => {
+                            const hex = product.colors.find((c) => c.name === color)?.hex;
+                            return (
+                              <div key={color} className="flex flex-wrap items-center gap-1">
+                                {hex ? (
+                                  <span
+                                    title={color}
+                                    className="mr-0.5 h-2 w-2 shrink-0 rounded-full border border-primary/20"
+                                    style={{ backgroundColor: hex }}
+                                  />
+                                ) : null}
+                                <span className="w-14 shrink-0 truncate text-[10px] text-muted-foreground">
+                                  {color}
+                                </span>
+                                {productSizes(product).map((size) => (
+                                  <label
+                                    key={`${color}-${size}`}
+                                    className="inline-flex items-center gap-1 rounded border bg-background px-1 py-0.5 text-[10px]"
+                                  >
+                                    <span className="text-muted-foreground">{size}</span>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      max={9999}
+                                      inputMode="numeric"
+                                      value={item.quantities[color]?.[size] || ""}
+                                      onChange={(event) =>
+                                        setItemQuantity(index, color, size, event.target.value)
+                                      }
+                                      placeholder="0"
+                                      className="w-9 bg-transparent text-center tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                                      aria-label={`${item.name} ${color} ${size}`}
+                                    />
+                                  </label>
+                                ))}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="mt-1 text-[10px] text-muted-foreground">
+                          Sin vincular a un producto del catálogo: no modifica el stock.
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
 
@@ -358,10 +554,10 @@ export function SupplierPurchases({
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
                     event.preventDefault();
-                    addProductName(productInput);
+                    addFreeItem(productInput);
                   }
                 }}
-                placeholder="Nombre del producto"
+                placeholder="Otro producto (solo registro)"
                 className="min-w-[12rem] flex-1"
                 maxLength={120}
                 aria-label="Nombre del producto comprado"
@@ -369,7 +565,7 @@ export function SupplierPurchases({
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => addProductName(productInput)}
+                onClick={() => addFreeItem(productInput)}
                 disabled={!productInput.trim()}
               >
                 <Plus className="h-4 w-4" /> Agregar
@@ -383,8 +579,10 @@ export function SupplierPurchases({
                 </p>
                 <div className="mt-1 flex flex-wrap gap-1.5">
                   {supplierProducts.map((product) => {
-                    const added = form.productNames.some(
-                      (name) => name.toLowerCase() === product.name.toLowerCase()
+                    const added = form.items.some(
+                      (item) =>
+                        item.productId === product.id ||
+                        item.name.toLowerCase() === product.name.toLowerCase()
                     );
                     return (
                       <button
@@ -512,69 +710,94 @@ export function SupplierPurchases({
         </div>
       ) : (
         <div className="mt-3 space-y-2">
-          {purchasePagination.pageItems.map((purchase) => (
-            <div key={purchase.id} className="rounded-lg border bg-card p-3">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <p className="text-sm font-medium">{formatDate(purchase.date)}</p>
-                  <p className="text-[11px] text-muted-foreground">
-                    {purchase.productNames.length}{" "}
-                    {purchase.productNames.length === 1 ? "producto" : "productos"}
+          {purchasePagination.pageItems.map((purchase) => {
+            const units = purchase.items.reduce(
+              (total, item) => total + itemUnits(item),
+              0
+            );
+            return (
+              <div key={purchase.id} className="rounded-lg border bg-card p-3">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-medium">{formatDate(purchase.date)}</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {purchase.items.length}{" "}
+                      {purchase.items.length === 1 ? "producto" : "productos"}
+                      {units > 0 ? ` · ${units} ${units === 1 ? "unidad" : "unidades"}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 gap-1">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      title="Editar compra"
+                      onClick={() => openEdit(purchase)}
+                      disabled={busyId === purchase.id}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      title="Eliminar compra"
+                      onClick={() => void remove(purchase)}
+                      disabled={busyId === purchase.id}
+                    >
+                      <Trash2 className="h-4 w-4 text-destructive" />
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="mt-2 grid gap-1 sm:grid-cols-2">
+                  {purchase.items.map((item, index) => {
+                    const itemTotal = itemUnits(item);
+                    const breakdown = variantBreakdown(item.quantities);
+                    return (
+                      <div
+                        key={`${item.productId ?? item.productName}-${index}`}
+                        className="rounded-md border bg-secondary/30 px-2 py-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="min-w-0 truncate text-[11px] font-medium">
+                            {item.productName}
+                          </span>
+                          {itemTotal > 0 ? (
+                            <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
+                              {itemTotal} uds.
+                            </span>
+                          ) : null}
+                        </div>
+                        {breakdown && (
+                          <p className="mt-0.5 text-[10px] leading-snug text-muted-foreground">
+                            {breakdown}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {purchase.documentUrl && (
+                  <a
+                    href={purchase.documentUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mt-2 inline-flex items-center gap-1.5 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                  >
+                    <FileText className="h-3.5 w-3.5" />
+                    {purchase.documentName || "Ver factura o boleta"}
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+
+                {purchase.notes && (
+                  <p className="mt-2 whitespace-pre-line text-[11px] leading-relaxed text-muted-foreground">
+                    {purchase.notes}
                   </p>
-                </div>
-                <div className="flex shrink-0 gap-1">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    title="Editar compra"
-                    onClick={() => openEdit(purchase)}
-                    disabled={busyId === purchase.id}
-                  >
-                    <Pencil className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    title="Eliminar compra"
-                    onClick={() => void remove(purchase)}
-                    disabled={busyId === purchase.id}
-                  >
-                    <Trash2 className="h-4 w-4 text-destructive" />
-                  </Button>
-                </div>
+                )}
               </div>
-
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {purchase.productNames.map((name) => (
-                  <span
-                    key={name}
-                    className="rounded-full border bg-secondary/60 px-2 py-0.5 text-[11px]"
-                  >
-                    {name}
-                  </span>
-                ))}
-              </div>
-
-              {purchase.documentUrl && (
-                <a
-                  href={purchase.documentUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="mt-2 inline-flex items-center gap-1.5 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-                >
-                  <FileText className="h-3.5 w-3.5" />
-                  {purchase.documentName || "Ver factura o boleta"}
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-              )}
-
-              {purchase.notes && (
-                <p className="mt-2 whitespace-pre-line text-[11px] leading-relaxed text-muted-foreground">
-                  {purchase.notes}
-                </p>
-              )}
-            </div>
-          ))}
+            );
+          })}
           <Pagination
             page={purchasePagination.page}
             pageSize={purchasePagination.pageSize}

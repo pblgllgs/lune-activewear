@@ -2035,6 +2035,23 @@ export default function Admin() {
     toast.success(product.bestSeller ? "Quitado de más vendidos." : "Marcado como más vendido.");
   };
 
+  const toggleNew = async (product: Product) => {
+    if (!db) return;
+    const next = !product.isNew;
+    await updateDoc(doc(db, "products", product.id), { isNew: next });
+    void logAudit({
+      action: "product.new",
+      entity: "product",
+      entityId: product.id,
+      entityLabel: product.name,
+      summary: next
+        ? `Marcó «${product.name}» como nuevo.`
+        : `Quitó «${product.name}» de las novedades.`,
+      changes: { isNew: { before: product.isNew ?? false, after: next } },
+    });
+    toast.success(next ? "Marcado como nuevo." : "Quitado de novedades.");
+  };
+
   /** Genera y guarda el SKU de los productos creados antes de esta función. */
   const fillMissingSkus = async () => {
     if (!db) return;
@@ -2215,8 +2232,7 @@ export default function Admin() {
       <main className="min-w-0 flex-1 space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="text-[10px] uppercase tracking-brand text-muted-foreground">Administración</p>
-            <h1 className="mt-1 font-display text-3xl font-medium tracking-tight">
+            <h1 className="font-display text-3xl font-medium tracking-tight">
               {tab === "contenido"
                 ? "Contenido del sitio"
                 : tab === "comentarios"
@@ -2356,6 +2372,11 @@ export default function Admin() {
             onEdit={(product) => {
               setEditing(product);
               setTab("nuevo");
+            }}
+            onToggleFlag={(product, flag) => {
+              if (flag === "isNew") void toggleNew(product);
+              else if (flag === "featured") void toggleFeatured(product);
+              else void toggleBestSeller(product);
             }}
           />
         )}

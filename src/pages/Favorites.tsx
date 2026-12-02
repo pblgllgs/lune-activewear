@@ -43,10 +43,7 @@ export default function Favorites() {
   return (
     <div className="container py-12 md:py-16">
       <header className="max-w-2xl">
-        <p className="text-[10px] uppercase tracking-brand text-muted-foreground md:text-[11px]">
-          Favoritos
-        </p>
-        <h1 className="mt-3 font-display text-4xl font-medium tracking-tight md:text-5xl">
+        <h1 className="font-display text-4xl font-medium tracking-tight md:text-5xl">
           Tus prendas guardadas
         </h1>
         <p className="mt-4 text-sm leading-relaxed text-muted-foreground md:text-base">

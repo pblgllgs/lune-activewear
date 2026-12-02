@@ -1,17 +1,23 @@
 import {
-  addDoc,
   collection,
-  deleteDoc,
   doc,
-  getDoc,
   onSnapshot,
-  updateDoc,
+  runTransaction,
+  type DocumentSnapshot,
+  type Firestore,
+  type Transaction,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { diffAuditFields, logAudit } from "@/lib/audit";
-import type { SupplierPurchase, SupplierPurchaseInput } from "@/types/supplier-purchase";
+import type {
+  SupplierPurchase,
+  SupplierPurchaseInput,
+  SupplierPurchaseItem,
+} from "@/types/supplier-purchase";
 
 const str = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
+
+const MAX_UNITS = 9999;
 
 function normalizeNames(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
@@ -32,19 +38,65 @@ function legacyNames(value: unknown): string[] {
   );
 }
 
+function normalizeQuantities(value: unknown): Record<string, Record<string, number>> {
+  if (!value || typeof value !== "object") return {};
+  const out: Record<string, Record<string, number>> = {};
+  for (const [color, sizes] of Object.entries(value as Record<string, unknown>)) {
+    if (!sizes || typeof sizes !== "object") continue;
+    const bySize: Record<string, number> = {};
+    for (const [size, qty] of Object.entries(sizes as Record<string, unknown>)) {
+      if (typeof qty !== "number" || !Number.isFinite(qty) || qty <= 0) continue;
+      bySize[size] = Math.min(MAX_UNITS, Math.floor(qty));
+    }
+    if (Object.keys(bySize).length > 0) out[color] = bySize;
+  }
+  return out;
+}
+
+function normalizeItem(value: unknown): SupplierPurchaseItem | null {
+  if (!value || typeof value !== "object") return null;
+  const data = value as Record<string, unknown>;
+  const productName = str(data.productName);
+  if (!productName) return null;
+  return {
+    ...(str(data.productId) ? { productId: str(data.productId) } : {}),
+    productName,
+    quantities: normalizeQuantities(data.quantities),
+  };
+}
+
+function normalizeItems(value: unknown): SupplierPurchaseItem[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map(normalizeItem)
+    .filter((item): item is SupplierPurchaseItem => item !== null);
+}
+
+/** Nombres derivados de los productos comprados. */
+function itemNames(items: SupplierPurchaseItem[]): string[] {
+  return [...new Set(items.map((item) => item.productName))];
+}
+
 export function normalizePurchase(
   id: string,
   supplierId: string,
   data: Record<string, unknown>
 ): SupplierPurchase {
+  const normalized = normalizeItems(data.items);
+  const items =
+    normalized.length > 0
+      ? normalized
+      : (normalizeNames(data.productNames).length > 0
+          ? normalizeNames(data.productNames)
+          : legacyNames(data.items)
+        ).map((productName) => ({ productName, quantities: {} }));
+
   return {
     id,
     supplierId,
     date: str(data.date),
-    productNames:
-      Array.isArray(data.productNames) && data.productNames.length > 0
-        ? normalizeNames(data.productNames)
-        : legacyNames(data.items),
+    items,
+    productNames: itemNames(items),
     documentUrl: str(data.documentUrl) || undefined,
     documentName: str(data.documentName) || undefined,
     notes: str(data.notes) || undefined,
@@ -80,32 +132,188 @@ export function subscribePurchases(
 }
 
 function payload(input: SupplierPurchaseInput) {
+  const items = normalizeItems(input.items);
   return {
     supplierId: input.supplierId,
     date: input.date,
-    productNames: normalizeNames(input.productNames),
+    items,
+    productNames: itemNames(items),
     documentUrl: input.documentUrl?.trim() || "",
     documentName: input.documentName?.trim() || "",
     notes: input.notes?.trim() || "",
-    updatedAt: new Date().toISOString(),
   };
 }
 
+/** Unidades totales de una compra. */
+function totalUnits(items: SupplierPurchaseItem[]): number {
+  let total = 0;
+  for (const item of items) {
+    for (const bySize of Object.values(item.quantities)) {
+      for (const qty of Object.values(bySize)) total += qty;
+    }
+  }
+  return total;
+}
+
+type ColorDeltas = Map<string, Map<string, number>>;
+type Deltas = Map<string, ColorDeltas>;
+
+/** Agrupa las cantidades de una compra por producto, color y talla. */
+function buildDeltas(items: SupplierPurchaseItem[], sign: 1 | -1): Deltas {
+  const deltas: Deltas = new Map();
+  for (const item of items) {
+    if (!item.productId) continue;
+    for (const [color, bySize] of Object.entries(item.quantities)) {
+      for (const [size, qty] of Object.entries(bySize)) {
+        if (qty <= 0) continue;
+        const byColor = deltas.get(item.productId) ?? new Map<string, Map<string, number>>();
+        const sizes = byColor.get(color) ?? new Map<string, number>();
+        sizes.set(size, (sizes.get(size) ?? 0) + sign * qty);
+        byColor.set(color, sizes);
+        deltas.set(item.productId, byColor);
+      }
+    }
+  }
+  return deltas;
+}
+
+function mergeDeltas(base: Deltas, extra: Deltas): Deltas {
+  for (const [productId, byColor] of extra) {
+    const target = base.get(productId) ?? new Map<string, Map<string, number>>();
+    for (const [color, sizes] of byColor) {
+      const targetSizes = target.get(color) ?? new Map<string, number>();
+      for (const [size, qty] of sizes) {
+        targetSizes.set(size, (targetSizes.get(size) ?? 0) + qty);
+      }
+      target.set(color, targetSizes);
+    }
+    base.set(productId, target);
+  }
+  return base;
+}
+
+function readVariantMap(value: unknown): Record<string, Record<string, number>> | null {
+  if (!value || typeof value !== "object") return null;
+  const out: Record<string, Record<string, number>> = {};
+  for (const [color, sizes] of Object.entries(value as Record<string, unknown>)) {
+    const bySize: Record<string, number> = {};
+    if (sizes && typeof sizes === "object") {
+      for (const [size, qty] of Object.entries(sizes as Record<string, unknown>)) {
+        if (typeof qty === "number" && Number.isFinite(qty)) {
+          bySize[size] = Math.max(0, Math.floor(qty));
+        }
+      }
+    }
+    out[color] = bySize;
+  }
+  return out;
+}
+
+function readSizeMap(value: unknown): Record<string, number> | null {
+  if (!value || typeof value !== "object") return null;
+  const out: Record<string, number> = {};
+  for (const [size, qty] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof qty === "number" && Number.isFinite(qty)) {
+      out[size] = Math.max(0, Math.floor(qty));
+    }
+  }
+  return out;
+}
+
+function clampUnits(value: number): number {
+  return Math.min(MAX_UNITS, Math.max(0, Math.floor(value)));
+}
+
+/**
+ * Suma o resta las unidades de la compra al stock de los productos.
+ * Debe ejecutarse dentro de una transacción: primero lee todos los productos
+ * afectados y luego escribe, como exige Firestore.
+ */
+async function applyStockDeltas(
+  firestore: Firestore,
+  transaction: Transaction,
+  deltas: Deltas,
+  now: string
+): Promise<void> {
+  const productIds = [...deltas.keys()];
+  if (productIds.length === 0) return;
+
+  const refs = new Map(productIds.map((id) => [id, doc(firestore, "products", id)]));
+  const snapshots = new Map<string, DocumentSnapshot>();
+  for (const id of productIds) {
+    snapshots.set(id, await transaction.get(refs.get(id)!));
+  }
+
+  for (const id of productIds) {
+    const snap = snapshots.get(id);
+    if (!snap?.exists()) continue;
+    const data = snap.data() ?? {};
+    const byColor = deltas.get(id);
+    if (!byColor) continue;
+
+    const currentVariant = readVariantMap(data.stockByVariant);
+    if (currentVariant) {
+      const next = currentVariant;
+      for (const [color, sizes] of byColor) {
+        if (!next[color]) next[color] = {};
+        for (const [size, delta] of sizes) {
+          const current = next[color][size];
+          const base = typeof current === "number" ? current : 0;
+          next[color][size] = clampUnits(base + delta);
+        }
+      }
+      transaction.update(refs.get(id)!, { stockByVariant: next, updatedAt: now });
+      continue;
+    }
+
+    // Compatibilidad: productos con stock legado por talla (compartido por color).
+    const currentLegacy = readSizeMap(data.stockBySize);
+    if (currentLegacy) {
+      const next = currentLegacy;
+      for (const sizes of byColor.values()) {
+        for (const [size, delta] of sizes) {
+          next[size] = clampUnits((next[size] ?? 0) + delta);
+        }
+      }
+      transaction.update(refs.get(id)!, { stockBySize: next, updatedAt: now });
+      continue;
+    }
+
+    // Producto sin stock registrado: la compra inicia el inventario.
+    const created: Record<string, Record<string, number>> = {};
+    for (const [color, sizes] of byColor) {
+      created[color] = {};
+      for (const [size, delta] of sizes) {
+        created[color][size] = clampUnits(delta);
+      }
+    }
+    transaction.update(refs.get(id)!, { stockByVariant: created, updatedAt: now });
+  }
+}
+
 export async function createPurchase(input: SupplierPurchaseInput): Promise<void> {
-  if (!db) throw new Error("Firebase no está configurado.");
-  const ref = await addDoc(collection(db, "suppliers", input.supplierId, "purchases"), {
-    ...payload(input),
-    createdAt: new Date().toISOString(),
+  const firestore = db;
+  if (!firestore) throw new Error("Firebase no está configurado.");
+
+  const next = payload(input);
+  const now = new Date().toISOString();
+  const ref = doc(collection(firestore, "suppliers", input.supplierId, "purchases"));
+
+  await runTransaction(firestore, async (transaction) => {
+    await applyStockDeltas(firestore, transaction, buildDeltas(next.items, 1), now);
+    transaction.set(ref, { ...next, createdAt: now, updatedAt: now });
   });
+
   void logAudit({
     action: "purchase.create",
     entity: "purchase",
     entityId: ref.id,
     entityLabel: `Compra del ${input.date}`,
-    summary: `Registró una compra del ${input.date} (${normalizeNames(input.productNames).length} productos).`,
+    summary: `Registró una compra del ${input.date} (${next.items.length} productos, ${totalUnits(next.items)} unidades).`,
     metadata: {
       supplierId: input.supplierId,
-      productNames: normalizeNames(input.productNames),
+      productNames: next.productNames,
+      units: totalUnits(next.items),
       documentName: input.documentName ?? "",
     },
   });
@@ -116,29 +324,43 @@ export async function updatePurchase(
   purchaseId: string,
   input: SupplierPurchaseInput
 ): Promise<void> {
-  if (!db) throw new Error("Firebase no está configurado.");
-  const ref = doc(db, "suppliers", supplierId, "purchases", purchaseId);
-  const beforeSnap = await getDoc(ref);
-  const before = beforeSnap.exists()
-    ? normalizePurchase(purchaseId, supplierId, beforeSnap.data())
-    : null;
-  const next = payload(input);
-  await updateDoc(ref, next);
+  const firestore = db;
+  if (!firestore) throw new Error("Firebase no está configurado.");
 
+  const ref = doc(firestore, "suppliers", supplierId, "purchases", purchaseId);
+  const next = payload(input);
+  const now = new Date().toISOString();
+  let before: SupplierPurchase | null = null;
+
+  await runTransaction(firestore, async (transaction) => {
+    const snap = await transaction.get(ref);
+    if (!snap.exists()) throw new Error("La compra no existe.");
+    before = normalizePurchase(purchaseId, supplierId, snap.data());
+
+    // Devuelve las unidades anteriores y aplica las nuevas.
+    const deltas = mergeDeltas(
+      buildDeltas(before.items, -1),
+      buildDeltas(next.items, 1)
+    );
+    await applyStockDeltas(firestore, transaction, deltas, now);
+    transaction.update(ref, { ...next, updatedAt: now });
+  });
+
+  const previous = before as SupplierPurchase | null;
   void logAudit({
     action: "purchase.update",
     entity: "purchase",
     entityId: purchaseId,
     entityLabel: `Compra del ${next.date}`,
-    summary: `Actualizó una compra del ${next.date}.`,
-    changes: before
+    summary: `Actualizó una compra del ${next.date} (${next.items.length} productos, ${totalUnits(next.items)} unidades).`,
+    changes: previous
       ? diffAuditFields(
           {
-            date: before.date,
-            productNames: before.productNames,
-            documentUrl: before.documentUrl || null,
-            documentName: before.documentName || null,
-            notes: before.notes || null,
+            date: previous.date,
+            productNames: previous.productNames,
+            documentUrl: previous.documentUrl || null,
+            documentName: previous.documentName || null,
+            notes: previous.notes || null,
           },
           {
             date: next.date,
@@ -150,30 +372,43 @@ export async function updatePurchase(
           ["date", "productNames", "documentUrl", "documentName", "notes"]
         )
       : undefined,
-    metadata: { supplierId },
+    metadata: {
+      supplierId,
+      units: totalUnits(next.items),
+    },
   });
 }
 
 export async function deletePurchase(supplierId: string, purchaseId: string): Promise<void> {
-  if (!db) throw new Error("Firebase no está configurado.");
-  const ref = doc(db, "suppliers", supplierId, "purchases", purchaseId);
-  const beforeSnap = await getDoc(ref);
-  const before = beforeSnap.exists()
-    ? normalizePurchase(purchaseId, supplierId, beforeSnap.data())
-    : null;
-  await deleteDoc(ref);
+  const firestore = db;
+  if (!firestore) throw new Error("Firebase no está configurado.");
+
+  const ref = doc(firestore, "suppliers", supplierId, "purchases", purchaseId);
+  const now = new Date().toISOString();
+  let before: SupplierPurchase | null = null;
+
+  await runTransaction(firestore, async (transaction) => {
+    const snap = await transaction.get(ref);
+    if (!snap.exists()) return;
+    before = normalizePurchase(purchaseId, supplierId, snap.data());
+    await applyStockDeltas(firestore, transaction, buildDeltas(before.items, -1), now);
+    transaction.delete(ref);
+  });
+
+  const previous = before as SupplierPurchase | null;
   void logAudit({
     action: "purchase.delete",
     entity: "purchase",
     entityId: purchaseId,
-    entityLabel: before ? `Compra del ${before.date}` : `Compra ${purchaseId}`,
-    summary: before
-      ? `Eliminó una compra del ${before.date}.`
+    entityLabel: previous ? `Compra del ${previous.date}` : `Compra ${purchaseId}`,
+    summary: previous
+      ? `Eliminó una compra del ${previous.date} y devolvió sus unidades al stock.`
       : "Eliminó una compra de proveedor.",
     metadata: {
       supplierId,
-      productNames: before?.productNames ?? [],
-      documentName: before?.documentName ?? "",
+      productNames: previous?.productNames ?? [],
+      units: previous ? totalUnits(previous.items) : 0,
+      documentName: previous?.documentName ?? "",
     },
   });
 }

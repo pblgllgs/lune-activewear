@@ -38,10 +38,7 @@ export function FaqSection() {
     <section id="preguntas" className="scroll-mt-24 py-16 md:py-24">
       <div className="container grid gap-10 lg:grid-cols-[1fr_1.5fr] lg:gap-16">
         <div>
-          <p className="text-[10px] uppercase tracking-brand text-muted-foreground md:text-[11px]">
-            Preguntas frecuentes
-          </p>
-          <h2 className="mt-3 font-display text-3xl font-medium tracking-tight md:text-4xl">
+          <h2 className="font-display text-3xl font-medium tracking-tight md:text-4xl">
             Resolvemos tus dudas
           </h2>
           <p className="mt-4 max-w-sm text-sm leading-relaxed text-muted-foreground md:text-base">

@@ -54,9 +54,6 @@ export function SizeGuide({ sizes = [], rows }: SizeGuideProps) {
         <div className="p-6 md:p-8">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <p className="text-[10px] uppercase tracking-brand text-muted-foreground">
-                LUNÉ Activewear
-              </p>
               <h2
                 id="size-guide-title"
                 className="mt-2 font-display text-2xl font-medium tracking-tight md:text-3xl"

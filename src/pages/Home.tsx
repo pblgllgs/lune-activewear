@@ -84,16 +84,17 @@ export default function Home() {
       .slice(0, 4);
   }, [products, featured]);
 
+  const newArrivals = useMemo(() => {
+    return products.filter((p) => p.isNew).slice(0, 4);
+  }, [products]);
+
   return (
     <div>
       {/* Hero */}
       <section className="container py-6 md:py-10">
         <div className="grid overflow-hidden rounded-2xl bg-secondary md:grid-cols-2">
           <div className="order-2 flex flex-col justify-center px-7 py-12 md:order-1 md:px-12 md:py-16 lg:px-16">
-            <p className="text-[10px] uppercase tracking-brand text-muted-foreground md:text-[11px]">
-              La primera colección
-            </p>
-            <h1 className="mt-4 font-display text-4xl font-medium leading-[1.05] tracking-tight md:text-5xl lg:text-6xl">
+            <h1 className="font-display text-4xl font-medium leading-[1.05] tracking-tight md:text-5xl lg:text-6xl">
               Muévete con
               <br />
               Luné.
@@ -133,28 +134,27 @@ export default function Home() {
       <section className="py-16 md:py-24">
         <div className="container">
           <SectionHeading
-            eyebrow="Encuentra tu estilo"
             title="Pensado para moverte"
             description="Los esenciales para armar tu outfit deportivo, solos o combinados."
           />
 
-          <div className="mt-10 grid grid-cols-2 gap-3 md:mt-14 md:grid-cols-3 md:gap-4">
+          <div className="mt-8 grid grid-cols-3 gap-2 md:mt-10 md:grid-cols-6 md:gap-3">
             {CATEGORIES.map((cat) => (
               <Link
                 key={cat.id}
                 to={`/categoria/${cat.id}`}
-                className={`group relative flex aspect-[4/5] flex-col justify-between overflow-hidden rounded-xl p-5 transition md:aspect-square md:p-6 ${cat.tint}`}
+                className={`group relative flex h-28 flex-col justify-between overflow-hidden rounded-lg p-3 transition md:h-32 md:p-4 ${cat.tint}`}
               >
                 <div>
-                  <h3 className="font-display text-xl font-medium uppercase tracking-[0.18em] md:text-2xl">
+                  <h3 className="font-display text-[11px] font-medium uppercase leading-tight tracking-[0.1em] md:text-xs">
                     {cat.label}
                   </h3>
-                  <p className="mt-2 max-w-[16ch] text-xs leading-relaxed text-primary/60 opacity-0 transition group-hover:opacity-100">
+                  <p className="mt-1 line-clamp-2 text-[10px] leading-snug text-primary/60 md:text-[11px]">
                     {cat.blurb}
                   </p>
                 </div>
-                <span className="flex h-9 w-9 items-center justify-center rounded-full border border-primary/20 transition group-hover:bg-primary group-hover:text-primary-foreground">
-                  <ArrowUpRight className="h-4 w-4" />
+                <span className="flex h-7 w-7 items-center justify-center rounded-full border border-primary/20 transition group-hover:bg-primary group-hover:text-primary-foreground">
+                  <ArrowUpRight className="h-3 w-3" />
                 </span>
               </Link>
             ))}
@@ -167,7 +167,6 @@ export default function Home() {
         <div className="container">
           <SectionHeading
             align="left"
-            eyebrow="Nuestra colección"
             title="Favoritos de la temporada"
             action={
               <Link
@@ -182,7 +181,7 @@ export default function Home() {
 
           <div className="mt-10 grid grid-cols-2 gap-x-4 gap-y-10 md:mt-12 md:grid-cols-4">
             {featured.map((product) => (
-              <ProductCard key={product.id} product={product} />
+              <ProductCard key={product.id} product={product} showColors />
             ))}
           </div>
         </div>
@@ -194,7 +193,6 @@ export default function Home() {
           <div className="container">
             <SectionHeading
               align="left"
-              eyebrow="Lo más elegido"
               title="Productos más vendidos"
               action={
                 <Link
@@ -209,7 +207,34 @@ export default function Home() {
 
             <div className="mt-10 grid grid-cols-2 gap-x-4 gap-y-10 md:mt-12 md:grid-cols-4">
               {bestSellers.map((product) => (
-                <ProductCard key={product.id} product={product} />
+                <ProductCard key={product.id} product={product} showColors />
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Novedades */}
+      {newArrivals.length > 0 && (
+        <section className="pb-16 md:pb-24">
+          <div className="container">
+            <SectionHeading
+              align="left"
+              title="Novedades"
+              action={
+                <Link
+                  to="/tienda"
+                  className="group inline-flex items-center gap-1 text-[11px] uppercase tracking-wider2 underline-offset-4 hover:underline"
+                >
+                  Ver todo
+                  <ArrowUpRight className="h-3.5 w-3.5 transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+                </Link>
+              }
+            />
+
+            <div className="mt-10 grid grid-cols-2 gap-x-4 gap-y-10 md:mt-12 md:grid-cols-4">
+              {newArrivals.map((product) => (
+                <ProductCard key={product.id} product={product} showColors />
               ))}
             </div>
           </div>

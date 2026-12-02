@@ -245,10 +245,7 @@ export default function Shop() {
   return (
     <div className="container py-12 md:py-16">
       <header className="max-w-2xl">
-        <p className="text-[10px] uppercase tracking-brand text-muted-foreground md:text-[11px]">
-          {category ? `Tienda · ${category.label}` : "Tienda"}
-        </p>
-        <h1 className="mt-3 font-display text-4xl font-medium tracking-tight md:text-5xl">
+        <h1 className="font-display text-4xl font-medium tracking-tight md:text-5xl">
           {invalidCategory
             ? "Categoría no encontrada"
             : category

@@ -46,8 +46,7 @@ export function ContactSection() {
       <div className="container">
         <div className="grid gap-12 lg:grid-cols-2 lg:items-start">
           <div>
-            <p className="text-[11px] uppercase tracking-brand text-muted-foreground">Estamos para ti</p>
-            <h2 className="mt-3 font-display text-3xl font-medium tracking-tight md:text-4xl">
+            <h2 className="font-display text-3xl font-medium tracking-tight md:text-4xl">
               ¿Te ayudamos a elegir?
             </h2>
             <p className="mt-4 max-w-md text-sm leading-relaxed text-muted-foreground md:text-base">

@@ -6,13 +6,6 @@ import { richTextToDisplayHtml, richTextToPlainText } from "@/lib/rich-text";
 import { useSeo, SITE_URL } from "@/lib/seo";
 import type { Guide } from "@/types/guide";
 
-function formatDate(value?: string): string {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleDateString("es-CL", { day: "2-digit", month: "long", year: "numeric" });
-}
-
 export default function GuideDetail() {
   const { slug } = useParams();
   const [guide, setGuide] = useState<Guide | null | undefined>(undefined);
@@ -63,7 +56,6 @@ export default function GuideDetail() {
   if (!guide) {
     return (
       <div className="container flex min-h-[50vh] flex-col items-center justify-center gap-4 text-center">
-        <p className="text-[10px] uppercase tracking-brand text-muted-foreground">Guía</p>
         <h1 className="font-display text-3xl font-medium">Esta guía no está disponible.</h1>
         <p className="max-w-sm text-sm text-muted-foreground">
           Puede que el enlace haya cambiado o la guía ya no esté publicada.
@@ -77,7 +69,6 @@ export default function GuideDetail() {
 
   const body = richTextToDisplayHtml(guide.content);
   const excerptHtml = richTextToDisplayHtml(guide.excerpt);
-  const date = formatDate(guide.publishedAt || guide.updatedAt || guide.createdAt);
 
   return (
     <article className="container max-w-3xl py-12">
@@ -86,8 +77,7 @@ export default function GuideDetail() {
       </Link>
 
       <header className="mt-6">
-        {date && <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{date}</p>}
-        <h1 className="mt-2 font-display text-4xl font-medium leading-tight tracking-tight">{guide.title}</h1>
+        <h1 className="font-display text-4xl font-medium leading-tight tracking-tight">{guide.title}</h1>
         {excerptHtml && (
           <div
             className="rich-text mt-4 text-base text-muted-foreground"

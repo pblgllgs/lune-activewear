@@ -52,10 +52,7 @@ export default function About() {
     <div>
       <section className="container py-12 md:py-20">
         <div className="mx-auto max-w-3xl text-center">
-          <p className="text-[10px] uppercase tracking-brand text-muted-foreground md:text-[11px]">
-            Nuestra historia
-          </p>
-          <h1 className="mt-4 font-display text-4xl font-medium leading-[1.05] tracking-tight md:text-6xl">
+          <h1 className="font-display text-4xl font-medium leading-[1.05] tracking-tight md:text-6xl">
             Nacimos para
             <br />
             moverte.
@@ -84,8 +81,7 @@ export default function About() {
               />
             </div>
             <div className="flex flex-col justify-center rounded-xl bg-accent px-6 py-8 md:px-8">
-              <p className="text-[10px] uppercase tracking-brand text-primary/60">The Luné experience</p>
-              <p className="mt-3 font-display text-2xl leading-snug md:text-3xl">
+              <p className="font-display text-2xl leading-snug md:text-3xl">
                 Confidence in every move.
               </p>
             </div>
@@ -96,10 +92,7 @@ export default function About() {
       <section className="bg-secondary/60 py-16 md:py-24">
         <div className="container grid gap-10 lg:grid-cols-2 lg:gap-16">
           <div>
-            <p className="text-[10px] uppercase tracking-brand text-muted-foreground md:text-[11px]">
-              Por qué Luné
-            </p>
-            <h2 className="mt-3 font-display text-3xl font-medium tracking-tight md:text-4xl">
+            <h2 className="font-display text-3xl font-medium tracking-tight md:text-4xl">
               Prendas que acompañan, no que limitan.
             </h2>
           </div>
