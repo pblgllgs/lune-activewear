@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Check,
+  ChevronDown,
   ExternalLink,
   FileText,
   Pencil,
@@ -19,7 +20,7 @@ import {
   updatePurchase,
 } from "@/lib/supplier-purchases";
 import { deleteFromR2, isUploadConfigured, uploadToR2 } from "@/lib/upload";
-import { stockColors } from "@/lib/stock";
+/* stock helpers no longer needed - stock managed via entries */
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -82,20 +83,22 @@ function emptyForm(): FormState {
   };
 }
 
-/** Tallas del producto (o una talla única si no tiene). */
-function productSizes(product: Product): string[] {
-  return product.sizes.length > 0 ? product.sizes : ["Único"];
-}
-
 /** Matriz de cantidades inicializada con lo que ya tuviera la compra. */
 function buildQuantities(
   product: Product,
   source?: Record<string, Record<string, number>>
 ): Record<string, Record<string, number>> {
+  const sourceColors = Object.keys(source ?? {});
+  const sourceSizes = [...new Set(Object.values(source ?? {}).flatMap((s) => Object.keys(s)))];
+  const productColors = product.colors.map((c) => c.name);
+  const colors = [...sourceColors];
+  for (const c of productColors) if (!colors.includes(c)) colors.push(c);
+  const sizes = [...sourceSizes];
+  for (const s of product.sizes) if (!sizes.includes(s)) sizes.push(s);
   const quantities: Record<string, Record<string, number>> = {};
-  for (const color of stockColors(product)) {
+  for (const color of colors) {
     quantities[color] = {};
-    for (const size of productSizes(product)) {
+    for (const size of sizes) {
       quantities[color][size] = source?.[color]?.[size] ?? 0;
     }
   }
@@ -145,6 +148,143 @@ function variantBreakdown(quantities: Record<string, Record<string, number>>): s
 
 const MAX_DOCUMENT_SIZE = 15 * 1024 * 1024;
 
+function purchaseDocumentFile(file: File, supplierName: string, date: string): File {
+  const ext = file.name.includes(".") ? file.name.slice(file.name.lastIndexOf(".")) : "";
+  const safeDate = date || new Date().toISOString().slice(0, 10);
+  const name = `Compra ${supplierName} ${safeDate}${ext}`.replace(/[\\/:*?"<>|]+/g, "").trim();
+  return new File([file], name, { type: file.type, lastModified: file.lastModified });
+}
+
+function PurchaseItemEditor({
+  item,
+  product,
+  onSetQuantity,
+  onSetQuantities,
+  onRemove,
+}: {
+  item: PurchaseItemDraft;
+  product?: Product;
+  onSetQuantity: (color: string, size: string, raw: string) => void;
+  onSetQuantities: (next: Record<string, Record<string, number>>) => void;
+  onRemove: () => void;
+}) {
+  const [newColor, setNewColor] = useState("");
+  const [newSize, setNewSize] = useState("");
+  const colors = Object.keys(item.quantities);
+  const sizes = [...new Set(Object.values(item.quantities).flatMap((s) => Object.keys(s)))];
+
+  const addColor = () => {
+    const name = newColor.trim();
+    if (!name || colors.includes(name)) return;
+    const next = { ...item.quantities, [name]: {} as Record<string, number> };
+    for (const size of sizes) next[name][size] = 0;
+    onSetQuantities(next);
+    setNewColor("");
+  };
+  const addSize = () => {
+    const size = newSize.trim().toUpperCase();
+    if (!size || sizes.includes(size)) return;
+    const next: Record<string, Record<string, number>> = {};
+    for (const color of colors) next[color] = { ...item.quantities[color], [size]: 0 };
+    onSetQuantities(next);
+    setNewSize("");
+  };
+
+  return (
+    <div className="rounded-md border bg-secondary/20 p-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <p className="min-w-0 truncate text-xs font-medium">{item.name}</p>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="text-[10px] tabular-nums text-muted-foreground">{itemUnits(item)} uds.</span>
+          <button
+            type="button"
+            onClick={onRemove}
+            className="text-muted-foreground transition hover:text-destructive"
+            aria-label={`Quitar ${item.name}`}
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {product ? (
+        <>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <div className="flex items-center gap-1">
+              <Input
+                value={newColor}
+                onChange={(e) => setNewColor(e.target.value)}
+                placeholder="Color"
+                className="h-7 w-24 text-[11px]"
+                onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addColor())}
+              />
+              <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-[11px]" onClick={addColor}>
+                + Color
+              </Button>
+            </div>
+            <div className="flex items-center gap-1">
+              <Input
+                value={newSize}
+                onChange={(e) => setNewSize(e.target.value)}
+                placeholder="Talla"
+                className="h-7 w-20 text-[11px]"
+                onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addSize())}
+              />
+              <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-[11px]" onClick={addSize}>
+                + Talla
+              </Button>
+            </div>
+          </div>
+
+          <div className="mt-2 space-y-1">
+            {colors.map((color) => {
+              const hex = product.colors.find((c) => c.name === color)?.hex;
+              return (
+                <div key={color} className="flex flex-wrap items-center gap-1">
+                  {hex ? (
+                    <span
+                      title={color}
+                      className="mr-0.5 h-2 w-2 shrink-0 rounded-full border border-primary/20"
+                      style={{ backgroundColor: hex }}
+                    />
+                  ) : null}
+                  <span className="w-14 shrink-0 truncate text-[10px] text-muted-foreground">{color}</span>
+                  {sizes.map((size) => (
+                    <label
+                      key={`${color}-${size}`}
+                      className="inline-flex items-center gap-1 rounded border bg-background px-1 py-0.5 text-[10px]"
+                    >
+                      <span className="text-muted-foreground">{size}</span>
+                      <input
+                        type="number"
+                        min={-9999}
+                        max={9999}
+                        inputMode="numeric"
+                        value={item.quantities[color]?.[size] ?? ""}
+                        onChange={(event) => onSetQuantity(color, size, event.target.value)}
+                        placeholder="0"
+                        className="w-10 bg-transparent text-center tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                        aria-label={`${item.name} ${color} ${size}`}
+                      />
+                    </label>
+                  ))}
+                </div>
+              );
+            })}
+            {colors.length === 0 && (
+              <p className="text-[11px] text-muted-foreground">Agrega color y talla para ingresar unidades.</p>
+            )}
+          </div>
+        </>
+      ) : (
+        <p className="mt-1 text-[10px] text-muted-foreground">
+          Sin vincular a un producto del catálogo: no modifica el stock.
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function SupplierPurchases({
   supplier,
   products,
@@ -160,6 +300,7 @@ export function SupplierPurchases({
   const [productInput, setProductInput] = useState("");
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     setLoading(true);
@@ -245,9 +386,9 @@ export function SupplierPurchases({
     size: string,
     raw: string
   ) => {
-    const parsed = raw.trim() === "" ? 0 : Math.floor(Number(raw));
+    const parsed = raw.trim() === "" || raw.trim() === "-" ? 0 : Math.floor(Number(raw));
     if (!Number.isFinite(parsed)) return;
-    const value = Math.min(9999, Math.max(0, parsed));
+    const value = Math.min(9999, Math.max(-9999, parsed));
     setForm((current) => ({
       ...current,
       items: current.items.map((item, itemIndex) =>
@@ -260,6 +401,15 @@ export function SupplierPurchases({
               },
             }
           : item
+      ),
+    }));
+  };
+
+  const setItemQuantities = (index: number, quantities: Record<string, Record<string, number>>) => {
+    setForm((current) => ({
+      ...current,
+      items: current.items.map((item, itemIndex) =>
+        itemIndex === index ? { ...item, quantities } : item
       ),
     }));
   };
@@ -328,7 +478,7 @@ export function SupplierPurchases({
     if (status === "received") {
       const units = form.items.reduce((total, item) => total + itemUnits(item), 0);
       if (units === 0) {
-        toast.error("Ingresa al menos una unidad antes de finalizar.");
+        toast.error("Ingresa al menos una unidad o ajuste antes de finalizar.");
         return;
       }
     }
@@ -345,9 +495,12 @@ export function SupplierPurchases({
             "La subida de documentos no está configurada (VITE_R2_WORKER_URL / VITE_UPLOAD_TOKEN)."
           );
         }
-        uploadedUrl = await uploadToR2(form.file, `suppliers/${supplier.id}/purchases`);
+        uploadedUrl = await uploadToR2(
+          purchaseDocumentFile(form.file, supplier.name, form.date),
+          `suppliers/${supplier.id}/purchases`
+        );
         documentUrl = uploadedUrl;
-        documentName = form.file.name;
+        documentName = purchaseDocumentFile(form.file, supplier.name, form.date).name;
       }
 
       const input = {
@@ -393,12 +546,18 @@ export function SupplierPurchases({
   const finalize = async (purchase: SupplierPurchase) => {
     const units = purchase.items.reduce((total, item) => total + itemUnits(item), 0);
     if (units === 0) {
-      toast.error("Agrega al menos una unidad antes de finalizar.");
+      toast.error("Ingresa al menos una unidad o ajuste antes de finalizar.");
       return;
     }
+    const action =
+      units > 0
+        ? `Se sumarán ${units} ${units === 1 ? "unidad" : "unidades"} al stock de la tienda.`
+        : `Se descontarán ${Math.abs(units)} ${
+            Math.abs(units) === 1 ? "unidad" : "unidades"
+          } del stock de la tienda.`;
     const result = await Swal.fire({
       title: "¿Finalizar ingreso?",
-      text: `Se sumarán ${units} ${units === 1 ? "unidad" : "unidades"} al stock de la tienda.`,
+      text: action,
       icon: "question",
       showCancelButton: true,
       confirmButtonText: "Sí, finalizar",
@@ -544,76 +703,15 @@ export function SupplierPurchases({
               <div className="space-y-2">
                 {form.items.map((item, index) => {
                   const product = item.productId ? productById.get(item.productId) : undefined;
-                  const units = itemUnits(item);
                   return (
-                    <div
+                    <PurchaseItemEditor
                       key={`${item.productId ?? item.name}-${index}`}
-                      className="rounded-md border bg-secondary/20 p-2.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="min-w-0 truncate text-xs font-medium">{item.name}</p>
-                        <div className="flex shrink-0 items-center gap-2">
-                          <span className="text-[10px] tabular-nums text-muted-foreground">
-                            {units} uds.
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => removeItem(index)}
-                            className="text-muted-foreground transition hover:text-destructive"
-                            aria-label={`Quitar ${item.name}`}
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </div>
-
-                      {product ? (
-                        <div className="mt-2 space-y-1">
-                          {stockColors(product).map((color) => {
-                            const hex = product.colors.find((c) => c.name === color)?.hex;
-                            return (
-                              <div key={color} className="flex flex-wrap items-center gap-1">
-                                {hex ? (
-                                  <span
-                                    title={color}
-                                    className="mr-0.5 h-2 w-2 shrink-0 rounded-full border border-primary/20"
-                                    style={{ backgroundColor: hex }}
-                                  />
-                                ) : null}
-                                <span className="w-14 shrink-0 truncate text-[10px] text-muted-foreground">
-                                  {color}
-                                </span>
-                                {productSizes(product).map((size) => (
-                                  <label
-                                    key={`${color}-${size}`}
-                                    className="inline-flex items-center gap-1 rounded border bg-background px-1 py-0.5 text-[10px]"
-                                  >
-                                    <span className="text-muted-foreground">{size}</span>
-                                    <input
-                                      type="number"
-                                      min={0}
-                                      max={9999}
-                                      inputMode="numeric"
-                                      value={item.quantities[color]?.[size] || ""}
-                                      onChange={(event) =>
-                                        setItemQuantity(index, color, size, event.target.value)
-                                      }
-                                      placeholder="0"
-                                      className="w-9 bg-transparent text-center tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                                      aria-label={`${item.name} ${color} ${size}`}
-                                    />
-                                  </label>
-                                ))}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      ) : (
-                        <p className="mt-1 text-[10px] text-muted-foreground">
-                          Sin vincular a un producto del catálogo: no modifica el stock.
-                        </p>
-                      )}
-                    </div>
+                      item={item}
+                      product={product}
+                      onSetQuantity={(color, size, raw) => setItemQuantity(index, color, size, raw)}
+                      onSetQuantities={(next) => setItemQuantities(index, next)}
+                      onRemove={() => removeItem(index)}
+                    />
                   );
                 })}
               </div>
@@ -802,106 +900,133 @@ export function SupplierPurchases({
             );
             return (
               <div key={purchase.id} className="rounded-lg border bg-card p-3">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <p className="text-sm font-medium">{formatDate(purchase.date)}</p>
-                      <span
-                        className={`rounded-full border px-1.5 py-0.5 text-[9px] font-medium ${
-                          purchase.status === "received"
-                            ? "border-emerald-600/30 bg-emerald-500/10 text-emerald-700"
-                            : "border-amber-500/30 bg-amber-500/10 text-amber-700"
-                        }`}
-                      >
-                        {purchase.status === "received" ? "Ingresado" : "En ingreso"}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-muted-foreground">
-                      {purchase.items.length}{" "}
-                      {purchase.items.length === 1 ? "producto" : "productos"}
-                      {units > 0 ? ` · ${units} ${units === 1 ? "unidad" : "unidades"}` : ""}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 gap-1">
-                    {purchase.status === "draft" && (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        title="Finalizar ingreso"
-                        onClick={() => void finalize(purchase)}
-                        disabled={busyId === purchase.id}
-                      >
-                        <Check className="h-4 w-4 text-emerald-600" />
-                      </Button>
-                    )}
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      title="Editar compra"
-                      onClick={() => openEdit(purchase)}
-                      disabled={busyId === purchase.id}
-                    >
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      title="Eliminar compra"
-                      onClick={() => void remove(purchase)}
-                      disabled={busyId === purchase.id}
-                    >
-                      <Trash2 className="h-4 w-4 text-destructive" />
-                    </Button>
-                  </div>
-                </div>
-
-                <div className="mt-2 grid gap-1 sm:grid-cols-2">
-                  {purchase.items.map((item, index) => {
-                    const itemTotal = itemUnits(item);
-                    const breakdown = variantBreakdown(item.quantities);
-                    return (
-                      <div
-                        key={`${item.productId ?? item.productName}-${index}`}
-                        className="rounded-md border bg-secondary/30 px-2 py-1.5"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="min-w-0 truncate text-[11px] font-medium">
-                            {item.productName}
-                          </span>
-                          {itemTotal > 0 ? (
-                            <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
-                              {itemTotal} uds.
-                            </span>
-                          ) : null}
+                {(() => {
+                  const expanded = expandedIds.has(purchase.id);
+                  return (
+                    <>
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedIds((current) => {
+                              const next = new Set(current);
+                              if (next.has(purchase.id)) next.delete(purchase.id);
+                              else next.add(purchase.id);
+                              return next;
+                            })
+                          }
+                          className="flex min-w-0 flex-1 items-start gap-2 text-left"
+                        >
+                          <ChevronDown
+                            className={`mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition ${expanded ? "rotate-180" : ""}`}
+                          />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <p className="text-sm font-medium">{formatDate(purchase.date)}</p>
+                              <span
+                                className={`rounded-full border px-1.5 py-0.5 text-[9px] font-medium ${
+                                  purchase.status === "received"
+                                    ? "border-emerald-600/30 bg-emerald-500/10 text-emerald-700"
+                                    : "border-amber-500/30 bg-amber-500/10 text-amber-700"
+                                }`}
+                              >
+                                {purchase.status === "received" ? "Ingresado" : "En ingreso"}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-muted-foreground">
+                              {purchase.items.length}{" "}
+                              {purchase.items.length === 1 ? "producto" : "productos"}
+                              {units > 0 ? ` · ${units} ${units === 1 ? "unidad" : "unidades"}` : ""}
+                            </p>
+                          </div>
+                        </button>
+                        <div className="flex shrink-0 gap-1">
+                          {purchase.status === "draft" && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              title="Finalizar ingreso"
+                              onClick={() => void finalize(purchase)}
+                              disabled={busyId === purchase.id}
+                            >
+                              <Check className="h-4 w-4 text-emerald-600" />
+                            </Button>
+                          )}
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="Editar compra"
+                            onClick={() => openEdit(purchase)}
+                            disabled={busyId === purchase.id}
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="Eliminar compra"
+                            onClick={() => void remove(purchase)}
+                            disabled={busyId === purchase.id}
+                          >
+                            <Trash2 className="h-4 w-4 text-destructive" />
+                          </Button>
                         </div>
-                        {breakdown && (
-                          <p className="mt-0.5 text-[10px] leading-snug text-muted-foreground">
-                            {breakdown}
-                          </p>
-                        )}
                       </div>
-                    );
-                  })}
-                </div>
 
-                {purchase.documentUrl && (
-                  <a
-                    href={purchase.documentUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="mt-2 inline-flex items-center gap-1.5 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-                  >
-                    <FileText className="h-3.5 w-3.5" />
-                    {purchase.documentName || "Ver factura o boleta"}
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
-                )}
+                      {expanded && (
+                        <div className="mt-2 border-t pt-2">
+                          <div className="grid gap-1 sm:grid-cols-2">
+                            {purchase.items.map((item, index) => {
+                              const itemTotal = itemUnits(item);
+                              const breakdown = variantBreakdown(item.quantities);
+                              return (
+                                <div
+                                  key={`${item.productId ?? item.productName}-${index}`}
+                                  className="rounded-md border bg-secondary/30 px-2 py-1.5"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="min-w-0 truncate text-[11px] font-medium">
+                                      {item.productName}
+                                    </span>
+                                    {itemTotal > 0 ? (
+                                      <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
+                                        {itemTotal} uds.
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                  {breakdown && (
+                                    <p className="mt-0.5 text-[10px] leading-snug text-muted-foreground">
+                                      {breakdown}
+                                    </p>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
 
-                {purchase.notes && (
-                  <p className="mt-2 whitespace-pre-line text-[11px] leading-relaxed text-muted-foreground">
-                    {purchase.notes}
-                  </p>
-                )}
+                          {purchase.documentUrl && (
+                            <a
+                              href={purchase.documentUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="mt-2 inline-flex items-center gap-1.5 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                            >
+                              <FileText className="h-3.5 w-3.5" />
+                              {purchase.documentName || "Ver factura o boleta"}
+                              <ExternalLink className="h-3 w-3" />
+                            </a>
+                          )}
+
+                          {purchase.notes && (
+                            <p className="mt-2 whitespace-pre-line text-[11px] leading-relaxed text-muted-foreground">
+                              {purchase.notes}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
             );
           })}

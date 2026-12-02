@@ -40,7 +40,6 @@ import {
   LogOut,
   Menu,
   MessageSquare,
-  Minus,
   Package,
   PackagePlus,
   Pencil,
@@ -91,7 +90,7 @@ import { defaultSizeGuide, resolveSizeGuide } from "@/lib/size-guide";
 import { generateSku } from "@/lib/sku";
 import { notifyRestock } from "@/lib/email";
 import { SIZE_OPTIONS } from "@/lib/sizes";
-import { LAST_UNITS_THRESHOLD, totalStock } from "@/lib/stock";
+import { totalStock } from "@/lib/stock";
 import { CATEGORIES, categoryLabel } from "@/lib/categories";
 import { cn, formatCLP } from "@/lib/utils";
 import { useSeo } from "@/lib/seo";
@@ -137,105 +136,7 @@ type Tab =
 
 /* ------------------------------ Stock por talla ------------------------------ */
 
-const MAX_STOCK = 9999;
-
-function clampStock(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  return Math.min(MAX_STOCK, Math.max(0, Math.floor(value)));
-}
-
-/**
- * Input de stock por talla: solo dígitos, botones − / +, selección al enfocar,
- * normaliza al salir (o con Enter) y deja vaciar el campo mientras se escribe.
- */
-function StockInput({
-  size,
-  value,
-  onChange,
-}: {
-  size: string;
-  value: number;
-  onChange: (value: number) => void;
-}) {
-  const [text, setText] = useState(String(value));
-  const focused = useRef(false);
-
-  useEffect(() => {
-    if (!focused.current) setText(String(value));
-  }, [value]);
-
-  const commit = (raw: string) => {
-    const next = clampStock(Number(raw) || 0);
-    setText(String(next));
-    onChange(next);
-  };
-
-  const step = (delta: number) => {
-    const next = clampStock(value + delta);
-    setText(String(next));
-    onChange(next);
-  };
-
-  return (
-    <div
-      className={`flex h-10 items-stretch overflow-hidden rounded-md border bg-background transition focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/20 ${
-        value === 0 ? "border-destructive/40" : ""
-      }`}
-    >
-      <button
-        type="button"
-        tabIndex={-1}
-        onClick={() => step(-1)}
-        disabled={value <= 0}
-        aria-label={`Restar una unidad a la talla ${size}`}
-        className="flex w-9 shrink-0 items-center justify-center text-muted-foreground transition hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-30"
-      >
-        <Minus className="h-3.5 w-3.5" />
-      </button>
-      <input
-        type="text"
-        inputMode="numeric"
-        pattern="[0-9]*"
-        autoComplete="off"
-        value={text}
-        aria-label={`Cantidad disponible talla ${size}`}
-        onFocus={(e) => {
-          focused.current = true;
-          const target = e.currentTarget;
-          requestAnimationFrame(() => target.select());
-        }}
-        onChange={(e) => {
-          const raw = e.target.value.replace(/\D/g, "").slice(0, 4);
-          setText(raw);
-          if (raw !== "") onChange(clampStock(Number(raw)));
-        }}
-        onBlur={() => {
-          focused.current = false;
-          commit(text);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            commit(text);
-            e.currentTarget.blur();
-          }
-        }}
-        className={`min-w-0 flex-1 border-x bg-transparent text-center text-sm tabular-nums outline-none ${
-          value === 0 ? "text-destructive" : ""
-        }`}
-      />
-      <button
-        type="button"
-        tabIndex={-1}
-        onClick={() => step(1)}
-        aria-label={`Sumar una unidad a la talla ${size}`}
-        className="flex w-9 shrink-0 items-center justify-center text-muted-foreground transition hover:bg-secondary"
-      >
-        <Plus className="h-3.5 w-3.5" />
-      </button>
-    </div>
-  );
-}
+// El stock de productos se gestiona exclusivamente mediante ingresos de stock.
 
 /* ------------------------------ Sin configurar ------------------------------ */
 
@@ -395,11 +296,13 @@ function ProductForm({
   takenSkus,
   suppliers,
   initialSupplierId,
+  onSaved,
 }: {
   editing: Product | null;
   takenSkus: string[];
   suppliers: Supplier[];
   initialSupplierId?: string;
+  onSaved?: (productId: string) => void;
 }) {
   const [form, setForm] = useState(() => ({
     name: editing?.name ?? "",
@@ -570,12 +473,6 @@ function ProductForm({
       return next;
     });
   };
-
-  const setVariantStock = (color: string, size: string, value: number) =>
-    setStockByVariant((current) => ({
-      ...current,
-      [color]: { ...current[color], [size]: clampStock(value) },
-    }));
 
   const totalUnits = effectiveColorNames(colors).reduce(
     (sum, color) =>
@@ -757,10 +654,7 @@ function ProductForm({
       toast.error("Escribe una descripción para el producto.");
       return;
     }
-    if (sizes.length === 0) {
-      toast.error("Selecciona al menos una talla.");
-      return;
-    }
+    // Producto de referencia: colores/tallas pueden completarse en el ingreso.
     if (Boolean(spinFront) !== Boolean(spinBack)) {
       toast.error("El giro de 180° necesita las dos fotos: frente y espalda.");
       return;
@@ -960,6 +854,7 @@ function ProductForm({
               console.warn("No se pudieron enviar los avisos de reposición.", error);
             });
         }
+        onSaved?.(editing.id);
       } else {
         // El ID del documento es el slug: mantiene URLs limpias (/producto/<slug>)
         // y permite que la Function del edge resuelva la ficha sin rebuild.
@@ -1006,34 +901,38 @@ function ProductForm({
               ? "Producto publicado correctamente."
               : "Borrador guardado correctamente."
         );
-        setImages([]);
-        setColors([{ name: "Negro", hex: "#000000" }]);
-        setSpinPhoto("front", null);
-        setSpinPhoto("back", null);
-        setSpinEnabled(true);
-        setSpinCutout(true);
-        const resetSizes: string[] = [];
-        const resetColors = [{ name: "Negro", hex: "#000000" }];
-        setSizes(resetSizes);
-        setColors(resetColors);
-        setStockByVariant(buildStockMatrix(effectiveColorNames(resetColors), resetSizes, null, null));
-        setSizeGuide(defaultSizeGuide());
-        setForm({
-          name: "",
-          category: CATEGORIES[0].id,
-          price: "",
-          compareAtPrice: "",
-          description: "",
-          composition: "",
-          care: "",
-          shipping: "Despacho a todo Chile en 2 a 5 días hábiles. Retiro gratis en Chillán.",
-          featured: false,
-          bestSeller: false,
-          isNew: false,
-          published: false,
-          active: true,
-          isTest: false,
-        });
+        if (onSaved) {
+          onSaved(slug);
+        } else {
+          setImages([]);
+          setColors([{ name: "Negro", hex: "#000000" }]);
+          setSpinPhoto("front", null);
+          setSpinPhoto("back", null);
+          setSpinEnabled(true);
+          setSpinCutout(true);
+          const resetSizes: string[] = [];
+          const resetColors = [{ name: "Negro", hex: "#000000" }];
+          setSizes(resetSizes);
+          setColors(resetColors);
+          setStockByVariant(buildStockMatrix(effectiveColorNames(resetColors), resetSizes, null, null));
+          setSizeGuide(defaultSizeGuide());
+          setForm({
+            name: "",
+            category: CATEGORIES[0].id,
+            price: "",
+            compareAtPrice: "",
+            description: "",
+            composition: "",
+            care: "",
+            shipping: "Despacho a todo Chile en 2 a 5 días hábiles. Retiro gratis en Chillán.",
+            featured: false,
+            bestSeller: false,
+            isNew: false,
+            published: false,
+            active: true,
+            isTest: false,
+          });
+        }
       }
       setStatus("");
     } catch (error) {
@@ -1343,9 +1242,9 @@ function ProductForm({
           {/* Tallas y stock */}
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <Label className="text-base">Tallas disponibles *</Label>
+              <Label className="text-base">Tallas (referencia)</Label>
               <span className="text-[11px] text-muted-foreground">
-                Cantidad por talla · 0 = agotada
+                Opcional: puedes definirlas aquí o al agregarlas en un ingreso de stock
               </span>
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
@@ -1366,7 +1265,11 @@ function ProductForm({
             </div>
 
             {sizes.length > 0 && (
-              <div className="mt-4 space-y-5">
+              <div className="mt-4 space-y-4">
+                <div className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-800">
+                  El stock no se edita manualmente. Crea el producto y luego agrégalo a un ingreso
+                  de stock; las unidades se sumarán cuando el ingreso se finalice.
+                </div>
                 {effectiveColorNames(colors).map((colorName) => {
                   const colorMeta = colors.find((c) => c.name.trim() === colorName);
                   const colorTotal = sizes.reduce(
@@ -1387,29 +1290,21 @@ function ProductForm({
                           {colorTotal} {colorTotal === 1 ? "unidad" : "unidades"}
                         </span>
                       </div>
-                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+                      <div className="flex flex-wrap gap-1.5">
                         {SIZE_OPTIONS.filter((size) => sizes.includes(size)).map((size) => {
                           const stock = stockByVariant[colorName]?.[size] ?? 0;
                           return (
-                            <div key={`${colorName}-${size}`} className="space-y-1.5">
-                              <div className="flex items-center justify-between gap-1">
-                                <Label className="text-xs text-muted-foreground">Talla {size}</Label>
-                                {stock === 0 ? (
-                                  <span className="rounded-full bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-destructive">
-                                    Agotada
-                                  </span>
-                                ) : stock <= LAST_UNITS_THRESHOLD ? (
-                                  <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-700">
-                                    Bajo
-                                  </span>
-                                ) : null}
-                              </div>
-                              <StockInput
-                                size={size}
-                                value={stock}
-                                onChange={(value) => setVariantStock(colorName, size, value)}
-                              />
-                            </div>
+                            <span
+                              key={`${colorName}-${size}`}
+                              className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] tabular-nums ${
+                                stock === 0
+                                  ? "border-destructive/30 bg-destructive/5 text-muted-foreground"
+                                  : "border-border bg-background"
+                              }`}
+                            >
+                              <span>{size}</span>
+                              <span className="font-medium">{stock}</span>
+                            </span>
                           );
                         })}
                       </div>
@@ -1417,10 +1312,9 @@ function ProductForm({
                   );
                 })}
                 <p className="text-[11px] text-muted-foreground">
-                  Total: <span className="font-medium text-foreground">{totalUnits}</span>{" "}
-                  {totalUnits === 1 ? "unidad" : "unidades"} en {effectiveColorNames(colors).length}{" "}
-                  {effectiveColorNames(colors).length === 1 ? "color" : "colores"} y {sizes.length}{" "}
-                  {sizes.length === 1 ? "talla" : "tallas"}. Stock por color y talla.
+                  Stock actual: <span className="font-medium text-foreground">{totalUnits}</span>{" "}
+                  {totalUnits === 1 ? "unidad" : "unidades"}. Para agregar stock, usa{" "}
+                  <span className="font-medium text-foreground">Ingreso de stock</span>.
                 </p>
               </div>
             )}
@@ -1935,6 +1829,7 @@ export default function Admin() {
   const [editing, setEditing] = useState<Product | null>(null);
   const [creatingProduct, setCreatingProduct] = useState(false);
   const [productSupplierId, setProductSupplierId] = useState<string | undefined>();
+  const [entryEditingProduct, setEntryEditingProduct] = useState<Product | null>(null);
   const [seeding, setSeeding] = useState(false);
   const [fillingSkus, setFillingSkus] = useState(false);
   const [productCategory, setProductCategory] = useState("todas");
@@ -2119,6 +2014,10 @@ export default function Admin() {
 
   const filteredProducts = useMemo(() => {
     return products.filter((product) => {
+      const hasStockEntry =
+        Object.values(product.stockByVariant ?? {}).some((s) => Object.keys(s).length > 0) ||
+        Object.keys(product.stockBySize ?? {}).length > 0;
+      if (!hasStockEntry) return false;
       if (productCategory !== "todas" && product.category !== productCategory) return false;
       if (productSize !== "todas" && !product.sizes.includes(productSize)) return false;
       if (
@@ -2547,6 +2446,7 @@ export default function Admin() {
               setProductSupplierId(supplierId);
               setTab("productos");
             }}
+            onEditProduct={(product) => setEntryEditingProduct(product)}
           />
         )}
 
@@ -2877,6 +2777,38 @@ export default function Admin() {
         {tab === "promociones" && <PromotionsManager />}
         {tab === "ajustes" && <AuthSettings />}
       </main>
+
+      {entryEditingProduct && (
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/45 p-4 sm:p-6"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Editar ${entryEditingProduct.name}`}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setEntryEditingProduct(null);
+          }}
+        >
+          <div className="relative my-4 w-full max-w-4xl">
+            <Button
+              type="button"
+              variant="secondary"
+              size="icon"
+              className="absolute -top-3 -right-3 z-10 h-8 w-8 rounded-full shadow"
+              onClick={() => setEntryEditingProduct(null)}
+              aria-label="Cerrar"
+            >
+              <X className="h-4 w-4" />
+            </Button>
+            <ProductForm
+              key={entryEditingProduct.id}
+              editing={entryEditingProduct}
+              takenSkus={takenSkus}
+              suppliers={suppliers}
+              onSaved={() => setEntryEditingProduct(null)}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

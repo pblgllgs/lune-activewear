@@ -46,8 +46,9 @@ function normalizeQuantities(value: unknown): Record<string, Record<string, numb
     if (!sizes || typeof sizes !== "object") continue;
     const bySize: Record<string, number> = {};
     for (const [size, qty] of Object.entries(sizes as Record<string, unknown>)) {
-      if (typeof qty !== "number" || !Number.isFinite(qty) || qty <= 0) continue;
-      bySize[size] = Math.min(MAX_UNITS, Math.floor(qty));
+      if (typeof qty !== "number" || !Number.isFinite(qty) || qty === 0) continue;
+      const n = Math.floor(qty);
+      bySize[size] = Math.max(-MAX_UNITS, Math.min(MAX_UNITS, n));
     }
     if (Object.keys(bySize).length > 0) out[color] = bySize;
   }
@@ -155,7 +156,7 @@ function payload(input: SupplierPurchaseInput) {
   };
 }
 
-/** Unidades totales de una compra. */
+/** Unidades netas de una compra (positivas ingresan, negativas ajustan). */
 function totalUnits(items: SupplierPurchaseItem[]): number {
   let total = 0;
   for (const item of items) {
@@ -176,7 +177,7 @@ function buildDeltas(items: SupplierPurchaseItem[], sign: 1 | -1): Deltas {
     if (!item.productId) continue;
     for (const [color, bySize] of Object.entries(item.quantities)) {
       for (const [size, qty] of Object.entries(bySize)) {
-        if (qty <= 0) continue;
+        if (qty === 0) continue;
         const byColor = deltas.get(item.productId) ?? new Map<string, Map<string, number>>();
         const sizes = byColor.get(color) ?? new Map<string, number>();
         sizes.set(size, (sizes.get(size) ?? 0) + sign * qty);
@@ -240,6 +241,24 @@ function clampUnits(value: number): number {
  * Debe ejecutarse dentro de una transacción: primero lee todos los productos
  * afectados y luego escribe, como exige Firestore.
  */
+function readColors(value: unknown): Array<{ name: string; hex: string }> {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      if (!item || typeof item !== "object") return null;
+      const data = item as Record<string, unknown>;
+      const name = str(data.name);
+      if (!name) return null;
+      return { name, hex: str(data.hex) || "#999999" };
+    })
+    .filter((item): item is { name: string; hex: string } => item !== null);
+}
+
+function readSizes(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((size): size is string => typeof size === "string" && Boolean(size.trim()));
+}
+
 async function applyStockDeltas(
   firestore: Firestore,
   transaction: Transaction,
@@ -262,6 +281,22 @@ async function applyStockDeltas(
     const byColor = deltas.get(id);
     if (!byColor) continue;
 
+    const currentColors = readColors(data.colors);
+    const currentSizes = readSizes(data.sizes);
+    const nextColors = [...currentColors];
+    const nextSizes = [...currentSizes];
+    for (const [color, sizes] of byColor) {
+      if (!nextColors.some((item) => item.name === color)) {
+        nextColors.push({ name: color, hex: "#999999" });
+      }
+      for (const size of sizes.keys()) {
+        if (!nextSizes.includes(size)) nextSizes.push(size);
+      }
+    }
+    const productMeta: Record<string, unknown> = {};
+    if (nextColors.length !== currentColors.length) productMeta.colors = nextColors;
+    if (nextSizes.length !== currentSizes.length) productMeta.sizes = nextSizes;
+
     const currentVariant = readVariantMap(data.stockByVariant);
     if (currentVariant) {
       const next = currentVariant;
@@ -273,7 +308,7 @@ async function applyStockDeltas(
           next[color][size] = clampUnits(base + delta);
         }
       }
-      transaction.update(refs.get(id)!, { stockByVariant: next, updatedAt: now });
+      transaction.update(refs.get(id)!, { ...productMeta, stockByVariant: next, updatedAt: now });
       continue;
     }
 
@@ -286,7 +321,7 @@ async function applyStockDeltas(
           next[size] = clampUnits((next[size] ?? 0) + delta);
         }
       }
-      transaction.update(refs.get(id)!, { stockBySize: next, updatedAt: now });
+      transaction.update(refs.get(id)!, { ...productMeta, stockBySize: next, updatedAt: now });
       continue;
     }
 
@@ -298,7 +333,7 @@ async function applyStockDeltas(
         created[color][size] = clampUnits(delta);
       }
     }
-    transaction.update(refs.get(id)!, { stockByVariant: created, updatedAt: now });
+    transaction.update(refs.get(id)!, { ...productMeta, stockByVariant: created, updatedAt: now });
   }
 }
 
