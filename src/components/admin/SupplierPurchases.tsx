@@ -28,7 +28,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { usePagination } from "@/lib/use-pagination";
 import type { Product } from "@/types/product";
 import type { Supplier } from "@/types/supplier";
-import type { SupplierPurchase, SupplierPurchaseItem } from "@/types/supplier-purchase";
+import type {
+  SupplierPurchase,
+  SupplierPurchaseItem,
+  SupplierPurchaseStatus,
+} from "@/types/supplier-purchase";
 
 type PurchaseItemDraft = {
   productId?: string;
@@ -40,6 +44,7 @@ type FormState = {
   date: string;
   notes: string;
   items: PurchaseItemDraft[];
+  status: SupplierPurchaseStatus;
   documentUrl: string;
   documentName: string;
   file: File | null;
@@ -69,6 +74,7 @@ function emptyForm(): FormState {
     date: todayIso(),
     notes: "",
     items: [],
+    status: "draft",
     documentUrl: "",
     documentName: "",
     file: null,
@@ -280,6 +286,7 @@ export function SupplierPurchases({
               )
         )
       ),
+      status: purchase.status,
       documentUrl: purchase.documentUrl ?? "",
       documentName: purchase.documentName ?? "",
       file: null,
@@ -304,8 +311,12 @@ export function SupplierPurchases({
     setForm((current) => ({ ...current, file, removeDocument: false }));
   };
 
-  const save = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const save = async (
+    event: React.FormEvent | null,
+    statusOverride?: SupplierPurchaseStatus
+  ) => {
+    event?.preventDefault();
+    const status = statusOverride ?? form.status;
     if (!form.date) {
       toast.error("Indica la fecha de la compra.");
       return;
@@ -313,6 +324,13 @@ export function SupplierPurchases({
     if (form.items.length === 0) {
       toast.error("Agrega al menos un producto comprado.");
       return;
+    }
+    if (status === "received") {
+      const units = form.items.reduce((total, item) => total + itemUnits(item), 0);
+      if (units === 0) {
+        toast.error("Ingresa al menos una unidad antes de finalizar.");
+        return;
+      }
     }
 
     let uploadedUrl: string | null = null;
@@ -335,6 +353,7 @@ export function SupplierPurchases({
       const input = {
         supplierId: supplier.id,
         date: form.date,
+        status,
         items: form.items.map((item) => ({
           ...(item.productId ? { productId: item.productId } : {}),
           productName: item.name,
@@ -351,12 +370,17 @@ export function SupplierPurchases({
         await createPurchase(input);
       }
 
-      // Limpieza best effort del documento anterior si se reemplazó o quitó.
       if (form.documentUrl && form.documentUrl !== documentUrl) {
         void deleteFromR2(form.documentUrl).catch(() => {});
       }
 
-      toast.success(editingId ? "Compra actualizada." : "Compra registrada y stock actualizado.");
+      toast.success(
+        status === "received"
+          ? "Ingreso finalizado. El stock fue actualizado."
+          : editingId
+            ? "Ingreso guardado. Aún no afecta el stock."
+            : "Ingreso creado. Finalízalo para sumar el stock."
+      );
       closeForm();
     } catch (error) {
       if (uploadedUrl) void deleteFromR2(uploadedUrl).catch(() => {});
@@ -366,13 +390,52 @@ export function SupplierPurchases({
     }
   };
 
+  const finalize = async (purchase: SupplierPurchase) => {
+    const units = purchase.items.reduce((total, item) => total + itemUnits(item), 0);
+    if (units === 0) {
+      toast.error("Agrega al menos una unidad antes de finalizar.");
+      return;
+    }
+    const result = await Swal.fire({
+      title: "¿Finalizar ingreso?",
+      text: `Se sumarán ${units} ${units === 1 ? "unidad" : "unidades"} al stock de la tienda.`,
+      icon: "question",
+      showCancelButton: true,
+      confirmButtonText: "Sí, finalizar",
+      cancelButtonText: "Cancelar",
+      confirmButtonColor: "#49372D",
+    });
+    if (!result.isConfirmed) return;
+    setBusyId(purchase.id);
+    try {
+      await updatePurchase(supplier.id, purchase.id, {
+        supplierId: supplier.id,
+        date: purchase.date,
+        status: "received",
+        items: purchase.items,
+        documentUrl: purchase.documentUrl,
+        documentName: purchase.documentName,
+        notes: purchase.notes,
+      });
+      toast.success("Ingreso finalizado. El stock fue actualizado.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "No se pudo finalizar el ingreso.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const remove = async (purchase: SupplierPurchase) => {
     const units = purchase.items.reduce((total, item) => total + itemUnits(item), 0);
     const result = await Swal.fire({
       title: "¿Eliminar compra?",
       text: `Se eliminará la compra del ${formatDate(purchase.date)}${
         purchase.documentUrl ? " y su documento adjunto" : ""
-      }${units > 0 ? `. Se devolverán ${units} ${units === 1 ? "unidad" : "unidades"} al stock` : ""}.`,
+      }${
+        purchase.status === "received" && units > 0
+          ? `. Se devolverán ${units} ${units === 1 ? "unidad" : "unidades"} al stock`
+          : ""
+      }.`,
       icon: "warning",
       showCancelButton: true,
       confirmButtonText: "Sí, eliminar",
@@ -385,7 +448,11 @@ export function SupplierPurchases({
       await deletePurchase(supplier.id, purchase.id);
       if (purchase.documentUrl) void deleteFromR2(purchase.documentUrl).catch(() => {});
       if (editingId === purchase.id) closeForm();
-      toast.success("Compra eliminada y stock ajustado.");
+      toast.success(
+        purchase.status === "received"
+          ? "Compra eliminada y stock ajustado."
+          : "Ingreso eliminado."
+      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "No se pudo eliminar la compra.");
     } finally {
@@ -398,30 +465,35 @@ export function SupplierPurchases({
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-[10px] uppercase tracking-brand text-muted-foreground">
-            Compras registradas
+            Ingresos / compras
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
             {purchases.length === 0
-              ? "Aún no hay compras registradas con este proveedor."
+              ? "Aún no hay ingresos registrados con este proveedor."
               : `${purchases.length} ${
-                  purchases.length === 1 ? "compra registrada" : "compras registradas"
+                  purchases.length === 1 ? "registro" : "registros"
                 }`}
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={openCreate} disabled={formOpen}>
-          <Plus className="h-3.5 w-3.5" /> Registrar compra
+          <Plus className="h-3.5 w-3.5" /> Nuevo ingreso
         </Button>
       </div>
 
       {formOpen && (
-        <form onSubmit={save} className="mt-3 space-y-4 rounded-lg border bg-card p-4 shadow-sm">
+        <form
+          onSubmit={(event) => void save(event)}
+          className="mt-3 space-y-4 rounded-lg border bg-card p-4 shadow-sm"
+        >
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="font-display text-base font-medium">
-                {editingId ? "Editar compra" : "Nueva compra"}
+                {editingId ? "Editar ingreso" : "Nuevo ingreso"}
               </p>
               <p className="text-[11px] text-muted-foreground">
-                Indica las unidades adquiridas por color y talla; se suman al stock del producto.
+                {form.status === "received"
+                  ? "Este ingreso ya está aplicado al stock."
+                  : "Guarda el ingreso en borrador y finalízalo cuando quieras sumar el stock."}
               </p>
             </div>
             <Button type="button" variant="ghost" size="icon" onClick={closeForm} title="Cerrar">
@@ -691,9 +763,22 @@ export function SupplierPurchases({
             <Button type="button" variant="outline" onClick={closeForm} disabled={saving}>
               Cancelar
             </Button>
-            <Button type="submit" disabled={saving}>
-              {saving ? "Guardando…" : editingId ? "Guardar cambios" : "Registrar compra"}
+            <Button type="submit" variant="outline" disabled={saving}>
+              {saving
+                ? "Guardando…"
+                : form.status === "received"
+                  ? "Guardar cambios"
+                  : "Guardar borrador"}
             </Button>
+            {form.status === "draft" && (
+              <Button
+                type="button"
+                disabled={saving}
+                onClick={() => void save(null, "received")}
+              >
+                {saving ? "Finalizando…" : "Guardar y finalizar"}
+              </Button>
+            )}
           </div>
         </form>
       )}
@@ -703,9 +788,9 @@ export function SupplierPurchases({
       ) : purchases.length === 0 ? (
         <div className="mt-3 flex flex-col items-center gap-2 rounded-lg border border-dashed bg-card/60 p-6 text-center text-sm text-muted-foreground">
           <ShoppingCart className="h-6 w-6" />
-          <p>Sin compras registradas todavía.</p>
+          <p>Sin ingresos registrados todavía.</p>
           <Button variant="outline" size="sm" onClick={openCreate}>
-            <Plus className="h-3.5 w-3.5" /> Registrar la primera
+            <Plus className="h-3.5 w-3.5" /> Registrar el primero
           </Button>
         </div>
       ) : (
@@ -719,7 +804,18 @@ export function SupplierPurchases({
               <div key={purchase.id} className="rounded-lg border bg-card p-3">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
-                    <p className="text-sm font-medium">{formatDate(purchase.date)}</p>
+                    <div className="flex items-center gap-2">
+                      <p className="text-sm font-medium">{formatDate(purchase.date)}</p>
+                      <span
+                        className={`rounded-full border px-1.5 py-0.5 text-[9px] font-medium ${
+                          purchase.status === "received"
+                            ? "border-emerald-600/30 bg-emerald-500/10 text-emerald-700"
+                            : "border-amber-500/30 bg-amber-500/10 text-amber-700"
+                        }`}
+                      >
+                        {purchase.status === "received" ? "Ingresado" : "En ingreso"}
+                      </span>
+                    </div>
                     <p className="text-[11px] text-muted-foreground">
                       {purchase.items.length}{" "}
                       {purchase.items.length === 1 ? "producto" : "productos"}
@@ -727,6 +823,17 @@ export function SupplierPurchases({
                     </p>
                   </div>
                   <div className="flex shrink-0 gap-1">
+                    {purchase.status === "draft" && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        title="Finalizar ingreso"
+                        onClick={() => void finalize(purchase)}
+                        disabled={busyId === purchase.id}
+                      >
+                        <Check className="h-4 w-4 text-emerald-600" />
+                      </Button>
+                    )}
                     <Button
                       variant="ghost"
                       size="icon"

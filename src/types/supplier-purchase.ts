@@ -7,6 +7,8 @@ export interface SupplierPurchaseItem {
   quantities: Record<string, Record<string, number>>;
 }
 
+export type SupplierPurchaseStatus = "draft" | "received";
+
 export interface SupplierPurchase {
   id: string;
   supplierId: string;
@@ -16,6 +18,8 @@ export interface SupplierPurchase {
   items: SupplierPurchaseItem[];
   /** Nombres de los productos comprados (derivado de `items`). */
   productNames: string[];
+  /** `draft` = en ingreso (no afecta stock). `received` = ingresado al stock. */
+  status: SupplierPurchaseStatus;
   /** URL pública del documento adjunto (factura o boleta). */
   documentUrl?: string;
   /** Nombre original del archivo adjunto. */
@@ -29,6 +33,8 @@ export interface SupplierPurchaseInput {
   supplierId: string;
   date: string;
   items: SupplierPurchaseItem[];
+  /** Por defecto `draft`: no afecta stock hasta finalizar el ingreso. */
+  status?: SupplierPurchaseStatus;
   documentUrl?: string;
   documentName?: string;
   notes?: string;

@@ -6,7 +6,9 @@ import {
   getDoc,
   getDocs,
   onSnapshot,
+  runTransaction,
   updateDoc,
+  type DocumentSnapshot,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { diffAuditFields, logAudit } from "@/lib/audit";
@@ -95,7 +97,65 @@ async function detachProductsFromOtherSuppliers(
   );
 }
 
-export async function createSupplier(input: SupplierInput): Promise<void> {
+/**
+ * Asigna un producto a un proveedor y lo quita de cualquier otro, para que
+ * cada producto pertenezca siempre a un solo proveedor.
+ */
+export async function setProductSupplier(
+  supplierId: string,
+  productId: string
+): Promise<void> {
+  const firestore = db;
+  if (!firestore) throw new Error("Firebase no está configurado.");
+  const id = productId.trim();
+  if (!id) return;
+
+  const suppliersSnap = await getDocs(collection(firestore, "suppliers"));
+  const refs = new Map(
+    suppliersSnap.docs.map((document) => [
+      document.id,
+      doc(firestore, "suppliers", document.id),
+    ])
+  );
+  if (!refs.has(supplierId)) {
+    refs.set(supplierId, doc(firestore, "suppliers", supplierId));
+  }
+
+  await runTransaction(firestore, async (transaction) => {
+    const scans = new Map<string, DocumentSnapshot>();
+    for (const [supplier, ref] of refs) {
+      scans.set(supplier, await transaction.get(ref));
+    }
+    if (!scans.get(supplierId)?.exists()) {
+      throw new Error("El proveedor seleccionado ya no existe.");
+    }
+
+    const now = new Date().toISOString();
+    for (const [supplier, snap] of scans) {
+      if (!snap.exists()) continue;
+      const data = snap.data();
+      const current = Array.isArray(data.productIds)
+        ? data.productIds.filter(
+            (value): value is string => typeof value === "string" && Boolean(value)
+          )
+        : [];
+      const shouldHave = supplier === supplierId;
+      const next = shouldHave
+        ? current.includes(id)
+          ? current
+          : [...current, id]
+        : current.filter((value) => value !== id);
+      const changed =
+        next.length !== current.length ||
+        next.some((value, index) => value !== current[index]);
+      if (changed) {
+        transaction.update(refs.get(supplier)!, { productIds: next, updatedAt: now });
+      }
+    }
+  });
+}
+
+export async function createSupplier(input: SupplierInput): Promise<string> {
   if (!db) throw new Error("Firebase no está configurado.");
   const name = input.name.trim();
   const ref = await addDoc(collection(db, "suppliers"), {
@@ -115,6 +175,7 @@ export async function createSupplier(input: SupplierInput): Promise<void> {
       email: input.email ?? "",
     },
   });
+  return ref.id;
 }
 
 export async function updateSupplier(id: string, input: SupplierInput): Promise<void> {

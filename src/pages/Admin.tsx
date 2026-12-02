@@ -42,6 +42,7 @@ import {
   MessageSquare,
   Minus,
   Package,
+  PackagePlus,
   Pencil,
   Plus,
   PowerOff,
@@ -78,11 +79,13 @@ import { ProductPreview } from "@/components/admin/ProductPreview";
 import { ReviewsModeration } from "@/components/admin/ReviewsModeration";
 import { RichTextEditor } from "@/components/admin/RichTextEditor";
 import { SuppliersManager } from "@/components/admin/SuppliersManager";
+import { StockEntryPanel } from "@/components/admin/StockEntryPanel";
 import { Pagination } from "@/components/ui/pagination";
 import { usePagination } from "@/lib/use-pagination";
 import { deleteFromR2, isUploadConfigured, slugify, uploadToR2 } from "@/lib/upload";
 import { cutoutPhoto } from "@/lib/spin-photo";
 import { normalizeProduct, seedDemoProducts } from "@/lib/catalog";
+import { createSupplier, setProductSupplier, subscribeSuppliers } from "@/lib/suppliers";
 import { richTextToPlainText, sanitizeRichText } from "@/lib/rich-text";
 import { defaultSizeGuide, resolveSizeGuide } from "@/lib/size-guide";
 import { generateSku } from "@/lib/sku";
@@ -94,6 +97,7 @@ import { cn, formatCLP } from "@/lib/utils";
 import { useSeo } from "@/lib/seo";
 import { stockColors, variantStock } from "@/lib/stock";
 import type { Product, ProductColor, SizeGuideRow } from "@/types/product";
+import type { Supplier } from "@/types/supplier";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -110,7 +114,7 @@ import {
 
 type Tab =
   | "dashboard"
-  | "nuevo"
+  | "ingreso"
   | "productos"
   | "inventario"
   | "proveedores"
@@ -156,7 +160,6 @@ function StockInput({
   const [text, setText] = useState(String(value));
   const focused = useRef(false);
 
-  // Cambios externos (restaurar, cambiar de producto) solo si no se está editando.
   useEffect(() => {
     if (!focused.current) setText(String(value));
   }, [value]);
@@ -204,7 +207,6 @@ function StockInput({
         onChange={(e) => {
           const raw = e.target.value.replace(/\D/g, "").slice(0, 4);
           setText(raw);
-          // Mientras se escribe se deja el campo vacío; al salir se normaliza a 0.
           if (raw !== "") onChange(clampStock(Number(raw)));
         }}
         onBlur={() => {
@@ -391,9 +393,13 @@ interface SpinDraft {
 function ProductForm({
   editing,
   takenSkus,
+  suppliers,
+  initialSupplierId,
 }: {
   editing: Product | null;
   takenSkus: string[];
+  suppliers: Supplier[];
+  initialSupplierId?: string;
 }) {
   const [form, setForm] = useState(() => ({
     name: editing?.name ?? "",
@@ -412,6 +418,25 @@ function ProductForm({
     active: editing?.active ?? true,
     isTest: editing?.isTest ?? false,
   }));
+
+  const [supplierId, setSupplierId] = useState(() =>
+    editing
+      ? suppliers.find((supplier) => supplier.productIds.includes(editing.id))?.id ?? ""
+      : initialSupplierId && suppliers.some((supplier) => supplier.id === initialSupplierId)
+        ? initialSupplierId
+        : ""
+  );
+  const [supplierFormOpen, setSupplierFormOpen] = useState(false);
+  const [newSupplierName, setNewSupplierName] = useState("");
+  const [creatingSupplier, setCreatingSupplier] = useState(false);
+
+  useEffect(() => {
+    if (!editing) return;
+    setSupplierId((current) => {
+      if (current && suppliers.some((supplier) => supplier.id === current)) return current;
+      return suppliers.find((supplier) => supplier.productIds.includes(editing.id))?.id ?? "";
+    });
+  }, [editing, suppliers]);
 
   const [sizes, setSizes] = useState<string[]>(
     editing?.sizes?.length ? editing.sizes : []
@@ -442,7 +467,7 @@ function ProductForm({
             ? Math.max(0, Math.floor(fromVariant))
             : typeof fromLegacy === "number" && Number.isFinite(fromLegacy)
               ? Math.max(0, Math.floor(fromLegacy))
-              : 1;
+              : 0;
         bySize[size] = value;
       }
       out[color] = bySize;
@@ -503,6 +528,36 @@ function ProductForm({
   const set = (key: keyof typeof form) => (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
   ) => setForm({ ...form, [key]: e.target.value });
+
+  const registerSupplier = async () => {
+    const name = newSupplierName.trim();
+    if (!name) {
+      toast.error("Escribe el nombre del proveedor.");
+      return;
+    }
+    if (
+      suppliers.some(
+        (supplier) => supplier.name.trim().toLowerCase() === name.toLowerCase()
+      )
+    ) {
+      toast.error("Ya existe un proveedor con ese nombre.");
+      return;
+    }
+    setCreatingSupplier(true);
+    try {
+      const id = await createSupplier({ name, productIds: [] });
+      setSupplierId(id);
+      setNewSupplierName("");
+      setSupplierFormOpen(false);
+      toast.success("Proveedor registrado. Ahora completa el producto.");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "No se pudo registrar el proveedor."
+      );
+    } finally {
+      setCreatingSupplier(false);
+    }
+  };
 
   const syncStock = (nextColorNames: string[], nextSizes: string[]) => {
     setStockByVariant((current) => buildStockMatrix(nextColorNames, nextSizes, current, null));
@@ -684,6 +739,14 @@ function ProductForm({
     e.preventDefault();
     const name = form.name.trim();
     if (!name) return;
+    if (!supplierId) {
+      toast.error("Selecciona o registra un proveedor para ingresar el producto.");
+      return;
+    }
+    if (!suppliers.some((supplier) => supplier.id === supplierId)) {
+      toast.error("El proveedor seleccionado ya no existe. Elige otro.");
+      return;
+    }
     // El botón «Publicar» fuerza la visibilidad; «Guardar» respeta el checkbox.
     // Un producto desactivado nunca puede quedar publicado.
     const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
@@ -786,6 +849,7 @@ function ProductForm({
 
       if (editing) {
         await updateDoc(doc(db, "products", editing.id), payload);
+        await setProductSupplier(supplierId, editing.id);
         void logAudit({
           action: "product.update",
           entity: "product",
@@ -838,6 +902,7 @@ function ProductForm({
             colors: payload.colors.map((color) => color.name),
             sizes,
             spin: Boolean(spinEntry),
+            supplierId,
             stockTotal: Object.values(payload.stockByVariant).reduce(
               (sum, bySize) =>
                 sum + Object.values(bySize).reduce((inner, qty) => inner + qty, 0),
@@ -910,6 +975,7 @@ function ProductForm({
           ...payload,
           createdAt: new Date().toISOString(),
         });
+        await setProductSupplier(supplierId, slug);
         void logAudit({
           action: "product.create",
           entity: "product",
@@ -930,6 +996,7 @@ function ProductForm({
             colors: payload.colors.map((color) => color.name),
             images: urls.length,
             spin: Boolean(spinEntry),
+            supplierId,
           },
         });
         toast.success(
@@ -1039,9 +1106,11 @@ function ProductForm({
       <CardHeader>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <CardTitle>{editing ? `Editar: ${editing.name}` : "Nuevo producto"}</CardTitle>
+            <CardTitle>{editing ? `Editar: ${editing.name}` : "Crear producto"}</CardTitle>
             <CardDescription>
-              Completa la información de la prenda. Las imágenes se suben a Cloudflare R2 al guardar
+              {editing
+                ? "Actualiza la información de la prenda. Las imágenes se suben a Cloudflare R2 al guardar"
+                : "Registra el producto asociado al proveedor seleccionado. Las imágenes se suben a Cloudflare R2 al guardar"}
               {pendingFiles > 0 ? ` (${pendingFiles} pendiente${pendingFiles === 1 ? "" : "s"})` : ""}.
             </CardDescription>
             <p className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
@@ -1083,6 +1152,83 @@ function ProductForm({
       </CardHeader>
       <CardContent>
         <form onSubmit={handleSubmit} className="space-y-6">
+          <div className="space-y-3 rounded-lg border bg-secondary/20 p-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <Label>Proveedor *</Label>
+                <p className="text-[11px] text-muted-foreground">
+                  Todo ingreso de productos comienza con un proveedor. Si no está registrado,
+                  créalo aquí y luego completa cada producto que le asociarás.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setSupplierFormOpen((open) => !open)}
+                className={suppliers.length === 0 ? "hidden" : undefined}
+              >
+                {supplierFormOpen ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+                {supplierFormOpen ? "Cancelar" : "Nuevo proveedor"}
+              </Button>
+            </div>
+
+            {suppliers.length > 0 ? (
+              <Select value={supplierId} onValueChange={setSupplierId}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Selecciona un proveedor" />
+                </SelectTrigger>
+                <SelectContent>
+                  {suppliers.map((supplier) => (
+                    <SelectItem key={supplier.id} value={supplier.id}>
+                      {supplier.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : (
+              <p className="rounded-md border border-dashed bg-card px-3 py-2 text-xs text-muted-foreground">
+                No hay proveedores registrados. Crea el primero para poder ingresar productos.
+              </p>
+            )}
+
+            {(supplierFormOpen || suppliers.length === 0) && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  value={newSupplierName}
+                  onChange={(event) => setNewSupplierName(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      void registerSupplier();
+                    }
+                  }}
+                  placeholder="Nombre del proveedor"
+                  className="min-w-[12rem] flex-1"
+                  maxLength={120}
+                  aria-label="Nombre del nuevo proveedor"
+                />
+                <Button
+                  type="button"
+                  onClick={() => void registerSupplier()}
+                  disabled={creatingSupplier || !newSupplierName.trim()}
+                >
+                  {creatingSupplier ? "Registrando…" : "Registrar proveedor"}
+                </Button>
+              </div>
+            )}
+
+            {supplierId && (
+              <p className="text-[11px] text-muted-foreground">
+                Asociado a{" "}
+                <span className="font-medium text-foreground">
+                  {suppliers.find((supplier) => supplier.id === supplierId)?.name ?? "proveedor"}
+                </span>
+                . Puedes guardar varios productos seguidos para el mismo proveedor.
+              </p>
+            )}
+          </div>
+
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2 sm:col-span-2">
               <Label>Nombre del producto *</Label>
@@ -1757,7 +1903,7 @@ function ProductForm({
 
 const MENU: { tab: Tab; label: string; icon: typeof LayoutDashboard; superOnly?: boolean }[] = [
   { tab: "dashboard", label: "Resumen", icon: LayoutDashboard },
-  { tab: "nuevo", label: "Nuevo producto", icon: Plus },
+  { tab: "ingreso", label: "Ingreso de stock", icon: PackagePlus },
   { tab: "productos", label: "Productos", icon: Package },
   { tab: "inventario", label: "Inventario", icon: Boxes },
   { tab: "proveedores", label: "Proveedores", icon: Truck },
@@ -1785,7 +1931,10 @@ export default function Admin() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [menuOpen, setMenuOpen] = useState(false);
   const [products, setProducts] = useState<Product[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [editing, setEditing] = useState<Product | null>(null);
+  const [creatingProduct, setCreatingProduct] = useState(false);
+  const [productSupplierId, setProductSupplierId] = useState<string | undefined>();
   const [seeding, setSeeding] = useState(false);
   const [fillingSkus, setFillingSkus] = useState(false);
   const [productCategory, setProductCategory] = useState("todas");
@@ -1871,6 +2020,11 @@ export default function Admin() {
           .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))
       );
     });
+  }, [isAdmin]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    return subscribeSuppliers(setSuppliers);
   }, [isAdmin]);
 
   /**
@@ -2207,7 +2361,9 @@ export default function Admin() {
                 onClick={() => {
                   setTab(item.tab);
                   setMenuOpen(false);
-                  if (item.tab !== "nuevo") setEditing(null);
+                  setEditing(null);
+                  setCreatingProduct(false);
+                  setProductSupplierId(undefined);
                 }}
               >
                 <item.icon className="mr-2 h-4 w-4" />
@@ -2324,7 +2480,14 @@ export default function Admin() {
                     <UploadCloud className="h-4 w-4" />
                     {seeding ? "Importando…" : "Importar catálogo de ejemplo"}
                   </Button>
-                  <Button variant="outline" onClick={() => setTab("nuevo")}>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setEditing(null);
+                      setCreatingProduct(true);
+                      setTab("productos");
+                    }}
+                  >
                     <Plus className="h-4 w-4" /> Crear producto
                   </Button>
                 </CardContent>
@@ -2336,7 +2499,17 @@ export default function Admin() {
                 <CardTitle className="text-lg">Acciones rápidas</CardTitle>
               </CardHeader>
               <CardContent className="flex flex-wrap gap-3">
-                <Button onClick={() => setTab("nuevo")}>
+                <Button onClick={() => setTab("ingreso")}>
+                  <PackagePlus className="h-4 w-4" /> Ingreso de stock
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setEditing(null);
+                    setCreatingProduct(true);
+                    setTab("productos");
+                  }}
+                >
                   <Plus className="h-4 w-4" /> Crear producto
                 </Button>
                 <Button variant="outline" onClick={() => setTab("productos")}>
@@ -2364,14 +2537,26 @@ export default function Admin() {
           </>
         )}
 
-        {tab === "nuevo" && <ProductForm editing={editing} takenSkus={takenSkus} />}
+        {tab === "ingreso" && (
+          <StockEntryPanel
+            products={products}
+            suppliers={suppliers}
+            onCreateProduct={(supplierId) => {
+              setEditing(null);
+              setCreatingProduct(true);
+              setProductSupplierId(supplierId);
+              setTab("productos");
+            }}
+          />
+        )}
 
         {tab === "inventario" && (
           <InventoryPanel
             products={catalogProducts}
             onEdit={(product) => {
               setEditing(product);
-              setTab("nuevo");
+              setCreatingProduct(false);
+              setTab("productos");
             }}
             onToggleFlag={(product, flag) => {
               if (flag === "isNew") void toggleNew(product);
@@ -2390,24 +2575,57 @@ export default function Admin() {
 
         {tab === "productos" && (
           <>
-            {editing ? (
+            {editing || creatingProduct ? (
               <div className="space-y-4">
-                <Button variant="outline" size="sm" onClick={() => setEditing(null)}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setEditing(null);
+                    setCreatingProduct(false);
+                    setProductSupplierId(undefined);
+                  }}
+                >
                   ← Volver a la lista
                 </Button>
-                <ProductForm editing={editing} takenSkus={takenSkus} />
+                <ProductForm
+                  key={editing?.id ?? "nuevo"}
+                  editing={editing}
+                  takenSkus={takenSkus}
+                  suppliers={suppliers}
+                  initialSupplierId={editing ? undefined : productSupplierId}
+                />
               </div>
             ) : products.length === 0 ? (
               <Card>
                 <CardContent className="flex flex-col items-center gap-3 py-12 text-center text-sm text-muted-foreground">
                   <p>Aún no hay productos publicados.</p>
-                  <Button onClick={() => setTab("nuevo")}>
+                  <Button
+                    onClick={() => {
+                      setEditing(null);
+                      setCreatingProduct(true);
+                    }}
+                  >
                     <Plus className="h-4 w-4" /> Crear el primero
                   </Button>
                 </CardContent>
               </Card>
             ) : (
               <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm text-muted-foreground">
+                    {catalogProducts.length}{" "}
+                    {catalogProducts.length === 1 ? "producto" : "productos"} en el catálogo.
+                  </p>
+                  <Button
+                    onClick={() => {
+                      setEditing(null);
+                      setCreatingProduct(true);
+                    }}
+                  >
+                    <Plus className="h-4 w-4" /> Crear producto
+                  </Button>
+                </div>
                 <div className="grid gap-3 sm:grid-cols-[1fr_1fr_1fr_auto]">
                   <Select value={productCategory} onValueChange={setProductCategory}>
                     <SelectTrigger aria-label="Filtrar por categoría">
@@ -2496,14 +2714,14 @@ export default function Admin() {
                         role="button"
                         tabIndex={0}
                         onClick={() => {
+                          setCreatingProduct(false);
                           setEditing(product);
-                          setTab("nuevo");
                         }}
                         onKeyDown={(event) => {
                           if (event.key === "Enter" || event.key === " ") {
                             event.preventDefault();
+                            setCreatingProduct(false);
                             setEditing(product);
-                            setTab("nuevo");
                           }
                         }}
                       >
@@ -2612,8 +2830,8 @@ export default function Admin() {
                               className="h-8 w-8"
                               title="Editar"
                               onClick={() => {
+                                setCreatingProduct(false);
                                 setEditing(product);
-                                setTab("nuevo");
                               }}
                             >
                               <Pencil className="h-4 w-4" />

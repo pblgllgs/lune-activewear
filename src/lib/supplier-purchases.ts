@@ -13,6 +13,7 @@ import type {
   SupplierPurchase,
   SupplierPurchaseInput,
   SupplierPurchaseItem,
+  SupplierPurchaseStatus,
 } from "@/types/supplier-purchase";
 
 const str = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
@@ -77,19 +78,27 @@ function itemNames(items: SupplierPurchaseItem[]): string[] {
   return [...new Set(items.map((item) => item.productName))];
 }
 
+function normalizeStatus(value: unknown, hasLegacyStock: boolean): SupplierPurchaseStatus {
+  if (value === "draft" || value === "received") return value;
+  // Las compras antiguas sin estado ya afectaban stock.
+  return hasLegacyStock ? "received" : "draft";
+}
+
 export function normalizePurchase(
   id: string,
   supplierId: string,
   data: Record<string, unknown>
 ): SupplierPurchase {
   const normalized = normalizeItems(data.items);
+  const legacy = legacyNames(data.items);
   const items =
     normalized.length > 0
       ? normalized
       : (normalizeNames(data.productNames).length > 0
           ? normalizeNames(data.productNames)
-          : legacyNames(data.items)
+          : legacy
         ).map((productName) => ({ productName, quantities: {} }));
+  const hasLegacyStock = normalized.length > 0 || legacy.length > 0 || Boolean(data.createdAt);
 
   return {
     id,
@@ -97,6 +106,7 @@ export function normalizePurchase(
     date: str(data.date),
     items,
     productNames: itemNames(items),
+    status: normalizeStatus(data.status, hasLegacyStock),
     documentUrl: str(data.documentUrl) || undefined,
     documentName: str(data.documentName) || undefined,
     notes: str(data.notes) || undefined,
@@ -138,6 +148,7 @@ function payload(input: SupplierPurchaseInput) {
     date: input.date,
     items,
     productNames: itemNames(items),
+    status: input.status ?? "draft",
     documentUrl: input.documentUrl?.trim() || "",
     documentName: input.documentName?.trim() || "",
     notes: input.notes?.trim() || "",
@@ -291,7 +302,7 @@ async function applyStockDeltas(
   }
 }
 
-export async function createPurchase(input: SupplierPurchaseInput): Promise<void> {
+export async function createPurchase(input: SupplierPurchaseInput): Promise<string> {
   const firestore = db;
   if (!firestore) throw new Error("Firebase no está configurado.");
 
@@ -300,7 +311,9 @@ export async function createPurchase(input: SupplierPurchaseInput): Promise<void
   const ref = doc(collection(firestore, "suppliers", input.supplierId, "purchases"));
 
   await runTransaction(firestore, async (transaction) => {
-    await applyStockDeltas(firestore, transaction, buildDeltas(next.items, 1), now);
+    if (next.status === "received") {
+      await applyStockDeltas(firestore, transaction, buildDeltas(next.items, 1), now);
+    }
     transaction.set(ref, { ...next, createdAt: now, updatedAt: now });
   });
 
@@ -309,14 +322,19 @@ export async function createPurchase(input: SupplierPurchaseInput): Promise<void
     entity: "purchase",
     entityId: ref.id,
     entityLabel: `Compra del ${input.date}`,
-    summary: `Registró una compra del ${input.date} (${next.items.length} productos, ${totalUnits(next.items)} unidades).`,
+    summary:
+      next.status === "received"
+        ? `Registró e ingresó una compra del ${input.date} (${next.items.length} productos, ${totalUnits(next.items)} unidades).`
+        : `Creó un ingreso en borrador del ${input.date} (${next.items.length} productos, ${totalUnits(next.items)} unidades).`,
     metadata: {
       supplierId: input.supplierId,
+      status: next.status,
       productNames: next.productNames,
       units: totalUnits(next.items),
       documentName: input.documentName ?? "",
     },
   });
+  return ref.id;
 }
 
 export async function updatePurchase(
@@ -337,26 +355,30 @@ export async function updatePurchase(
     if (!snap.exists()) throw new Error("La compra no existe.");
     before = normalizePurchase(purchaseId, supplierId, snap.data());
 
-    // Devuelve las unidades anteriores y aplica las nuevas.
-    const deltas = mergeDeltas(
-      buildDeltas(before.items, -1),
-      buildDeltas(next.items, 1)
-    );
+    const wasReceived = before.status === "received";
+    const willReceive = next.status === "received";
+    const deltas: Deltas = new Map();
+    if (wasReceived) mergeDeltas(deltas, buildDeltas(before.items, -1));
+    if (willReceive) mergeDeltas(deltas, buildDeltas(next.items, 1));
     await applyStockDeltas(firestore, transaction, deltas, now);
     transaction.update(ref, { ...next, updatedAt: now });
   });
 
   const previous = before as SupplierPurchase | null;
+  const finalized = previous?.status === "draft" && next.status === "received";
   void logAudit({
     action: "purchase.update",
     entity: "purchase",
     entityId: purchaseId,
     entityLabel: `Compra del ${next.date}`,
-    summary: `Actualizó una compra del ${next.date} (${next.items.length} productos, ${totalUnits(next.items)} unidades).`,
+    summary: finalized
+      ? `Finalizó el ingreso del ${next.date} y sumó ${totalUnits(next.items)} unidades al stock.`
+      : `Actualizó una compra del ${next.date} (${next.items.length} productos, ${totalUnits(next.items)} unidades).`,
     changes: previous
       ? diffAuditFields(
           {
             date: previous.date,
+            status: previous.status,
             productNames: previous.productNames,
             documentUrl: previous.documentUrl || null,
             documentName: previous.documentName || null,
@@ -364,16 +386,18 @@ export async function updatePurchase(
           },
           {
             date: next.date,
+            status: next.status,
             productNames: next.productNames,
             documentUrl: next.documentUrl || null,
             documentName: next.documentName || null,
             notes: next.notes || null,
           },
-          ["date", "productNames", "documentUrl", "documentName", "notes"]
+          ["date", "status", "productNames", "documentUrl", "documentName", "notes"]
         )
       : undefined,
     metadata: {
       supplierId,
+      status: next.status,
       units: totalUnits(next.items),
     },
   });
@@ -391,7 +415,9 @@ export async function deletePurchase(supplierId: string, purchaseId: string): Pr
     const snap = await transaction.get(ref);
     if (!snap.exists()) return;
     before = normalizePurchase(purchaseId, supplierId, snap.data());
-    await applyStockDeltas(firestore, transaction, buildDeltas(before.items, -1), now);
+    if (before.status === "received") {
+      await applyStockDeltas(firestore, transaction, buildDeltas(before.items, -1), now);
+    }
     transaction.delete(ref);
   });
 
@@ -402,10 +428,13 @@ export async function deletePurchase(supplierId: string, purchaseId: string): Pr
     entityId: purchaseId,
     entityLabel: previous ? `Compra del ${previous.date}` : `Compra ${purchaseId}`,
     summary: previous
-      ? `Eliminó una compra del ${previous.date} y devolvió sus unidades al stock.`
+      ? previous.status === "received"
+        ? `Eliminó una compra del ${previous.date} y devolvió sus unidades al stock.`
+        : `Eliminó un ingreso en borrador del ${previous.date}.`
       : "Eliminó una compra de proveedor.",
     metadata: {
       supplierId,
+      status: previous?.status ?? "draft",
       productNames: previous?.productNames ?? [],
       units: previous ? totalUnits(previous.items) : 0,
       documentName: previous?.documentName ?? "",
