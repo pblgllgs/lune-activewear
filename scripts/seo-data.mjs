@@ -11,7 +11,7 @@ export const SITE_URL = (
 export const PROJECT_ID = process.env.VITE_FIREBASE_PROJECT_ID || "lune-activewear";
 export const TODAY = new Date().toISOString().slice(0, 10);
 
-export const CATEGORIES = ["calzas", "petos", "shorts", "poleras"];
+export const CATEGORIES = ["calzas", "petos", "shorts", "poleras", "chaquetas", "conjunto"];
 
 /** Slugs sembrados conocidos, usados si Firestore no responde durante el build. */
 export const FALLBACK_PRODUCTS = [

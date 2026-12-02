@@ -45,6 +45,8 @@ export const CATEGORY_LABELS: Record<string, string> = {
   petos: "Petos",
   shorts: "Shorts",
   poleras: "Poleras",
+  chaquetas: "Chaquetas",
+  conjunto: "Conjunto",
   otros: "Otros",
 };
 

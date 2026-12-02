@@ -414,10 +414,10 @@ function ProductForm({
   }));
 
   const [sizes, setSizes] = useState<string[]>(
-    editing?.sizes?.length ? editing.sizes : ["S", "M", "L"]
+    editing?.sizes?.length ? editing.sizes : []
   );
   const [colors, setColors] = useState<ProductColor[]>(
-    editing?.colors?.length ? editing.colors : [{ name: "Chocolate", hex: "#49372D" }]
+    editing?.colors?.length ? editing.colors : [{ name: "Negro", hex: "#000000" }]
   );
 
   const effectiveColorNames = (cols: ProductColor[]) => {
@@ -442,7 +442,7 @@ function ProductForm({
             ? Math.max(0, Math.floor(fromVariant))
             : typeof fromLegacy === "number" && Number.isFinite(fromLegacy)
               ? Math.max(0, Math.floor(fromLegacy))
-              : 5;
+              : 1;
         bySize[size] = value;
       }
       out[color] = bySize;
@@ -451,8 +451,8 @@ function ProductForm({
   };
 
   const [stockByVariant, setStockByVariant] = useState<Record<string, Record<string, number>>>(() => {
-    const initialSizes = editing?.sizes?.length ? editing.sizes : ["S", "M", "L"];
-    const initialColors = editing?.colors?.length ? editing.colors : [{ name: "Chocolate", hex: "#49372D" }];
+    const initialSizes = editing?.sizes?.length ? editing.sizes : [];
+    const initialColors = editing?.colors?.length ? editing.colors : [{ name: "Negro", hex: "#000000" }];
     return buildStockMatrix(
       effectiveColorNames(initialColors),
       initialSizes,
@@ -940,13 +940,13 @@ function ProductForm({
               : "Borrador guardado correctamente."
         );
         setImages([]);
-        setColors([{ name: "Chocolate", hex: "#49372D" }]);
+        setColors([{ name: "Negro", hex: "#000000" }]);
         setSpinPhoto("front", null);
         setSpinPhoto("back", null);
         setSpinEnabled(true);
         setSpinCutout(true);
-        const resetSizes = ["S", "M", "L"];
-        const resetColors = [{ name: "Chocolate", hex: "#49372D" }];
+        const resetSizes: string[] = [];
+        const resetColors = [{ name: "Negro", hex: "#000000" }];
         setSizes(resetSizes);
         setColors(resetColors);
         setStockByVariant(buildStockMatrix(effectiveColorNames(resetColors), resetSizes, null, null));
@@ -1156,6 +1156,44 @@ function ProductForm({
             </div>
           </div>
 
+          {/* Colores */}
+          <div>
+            <div className="flex items-center justify-between">
+              <Label className="text-base">Colores</Label>
+              <Button type="button" variant="ghost" size="sm" onClick={addColor}>
+                <Plus className="h-3.5 w-3.5" /> Agregar color
+              </Button>
+            </div>
+            <div className="mt-3 space-y-2">
+              {colors.map((color, index) => (
+                <div key={index} className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={color.hex}
+                    onChange={(e) => updateColor(index, { hex: e.target.value })}
+                    className="h-10 w-12 cursor-pointer rounded-md border border-input bg-card p-1"
+                    aria-label={`Color ${index + 1}`}
+                  />
+                  <Input
+                    value={color.name}
+                    onChange={(e) => updateColor(index, { name: e.target.value })}
+                    placeholder="Nombre del color (Negro)"
+                    className="flex-1"
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => removeColor(index)}
+                    aria-label="Quitar color"
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </div>
+
           {/* Tallas y stock */}
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1312,44 +1350,6 @@ function ProductForm({
                   ))}
                 </tbody>
               </table>
-            </div>
-          </div>
-
-          {/* Colores */}
-          <div>
-            <div className="flex items-center justify-between">
-              <Label className="text-base">Colores</Label>
-              <Button type="button" variant="ghost" size="sm" onClick={addColor}>
-                <Plus className="h-3.5 w-3.5" /> Agregar color
-              </Button>
-            </div>
-            <div className="mt-3 space-y-2">
-              {colors.map((color, index) => (
-                <div key={index} className="flex items-center gap-2">
-                  <input
-                    type="color"
-                    value={color.hex}
-                    onChange={(e) => updateColor(index, { hex: e.target.value })}
-                    className="h-10 w-12 cursor-pointer rounded-md border border-input bg-card p-1"
-                    aria-label={`Color ${index + 1}`}
-                  />
-                  <Input
-                    value={color.name}
-                    onChange={(e) => updateColor(index, { name: e.target.value })}
-                    placeholder="Nombre del color (Chocolate)"
-                    className="flex-1"
-                  />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => removeColor(index)}
-                    aria-label="Quitar color"
-                  >
-                    <X className="h-4 w-4" />
-                  </Button>
-                </div>
-              ))}
             </div>
           </div>
 

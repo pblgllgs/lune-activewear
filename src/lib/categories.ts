@@ -30,6 +30,18 @@ export const CATEGORIES: CategoryInfo[] = [
     blurb: "Capas ligeras para antes y después del gym.",
     tint: "bg-accent",
   },
+  {
+    id: "chaquetas",
+    label: "Chaquetas",
+    blurb: "Abrigo ligero y versátil para completar tu outfit.",
+    tint: "bg-secondary",
+  },
+  {
+    id: "conjunto",
+    label: "Conjunto",
+    blurb: "Sets coordinados para un look completo sin esfuerzo.",
+    tint: "bg-accent",
+  },
 ];
 
 export function categoryLabel(id: string) {

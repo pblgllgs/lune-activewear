@@ -18,6 +18,8 @@ const CATEGORY_LABELS = {
   petos: "Petos",
   shorts: "Shorts",
   poleras: "Poleras",
+  chaquetas: "Chaquetas",
+  conjunto: "Conjunto",
 };
 
 /** Categorías con su texto de portada (para las páginas estáticas). */
@@ -41,6 +43,16 @@ const CATEGORY_PAGES = [
     id: "poleras",
     label: "Poleras",
     blurb: "Capas ligeras para antes y después del gym.",
+  },
+  {
+    id: "chaquetas",
+    label: "Chaquetas",
+    blurb: "Abrigo ligero y versátil para completar tu outfit.",
+  },
+  {
+    id: "conjunto",
+    label: "Conjunto",
+    blurb: "Sets coordinados para un look completo sin esfuerzo.",
   },
 ];
 
@@ -205,9 +217,9 @@ async function writePage(route, html) {
 let count = 0;
 
 const shopMeta = {
-  title: "Tienda — Calzas, petos, shorts y poleras | LUNÉ Activewear",
+  title: "Tienda — Calzas, petos, shorts, poleras, chaquetas y conjuntos | LUNÉ Activewear",
   description:
-    "Explora calzas, petos, shorts y poleras LUNÉ Activewear. Ropa deportiva femenina diseñada en Chillán, Chile, con envíos a todo el país y compra por WhatsApp.",
+    "Explora calzas, petos, shorts, poleras, chaquetas y conjuntos LUNÉ Activewear. Ropa deportiva femenina diseñada en Chillán, Chile, con envíos a todo el país y compra por WhatsApp.",
   canonical: `${SITE_URL}/tienda`,
   heading: "Nuestra colección",
   jsonLd: {
@@ -215,7 +227,7 @@ const shopMeta = {
     "@type": "CollectionPage",
     name: "Tienda LUNÉ Activewear",
     description:
-      "Colección de ropa deportiva femenina LUNÉ Activewear: calzas, petos, shorts y poleras.",
+      "Colección de ropa deportiva femenina LUNÉ Activewear: calzas, petos, shorts, poleras, chaquetas y conjuntos.",
     url: `${SITE_URL}/tienda`,
     isPartOf: { "@type": "WebSite", name: SITE_NAME, url: SITE_URL },
   },

@@ -6,6 +6,8 @@ const CATEGORY_CODES: Record<string, string> = {
   petos: "PET",
   shorts: "SHO",
   poleras: "POL",
+  chaquetas: "CHA",
+  conjunto: "CON",
 };
 
 /** Alfabeto sin caracteres ambiguos (sin 0/O ni 1/I). */

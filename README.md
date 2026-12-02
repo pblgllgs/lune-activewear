@@ -92,7 +92,7 @@ worker/          Cloudflare Worker para R2 (upload/serve/delete)
 |---|---|
 | `/` | Home: hero, categorías, destacados, FAQ y contacto |
 | `/tienda` | Catálogo completo con filtros y orden |
-| `/categoria/<id>` | Categoría con URL propia e indexable (`calzas`, `petos`, `shorts`, `poleras`) |
+| `/categoria/<id>` | Categoría con URL propia e indexable (`calzas`, `petos`, `shorts`, `poleras`, `chaquetas`, `conjunto`) |
 | `/producto/:id` | Ficha de producto con guía de tallas, stock y WhatsApp |
 | `/favoritos` | Wishlist del dispositivo (`noindex`) |
 | `/cuenta` | Acceso de clientas con enlace al correo, nombre y «Mis pedidos» (`noindex`) |

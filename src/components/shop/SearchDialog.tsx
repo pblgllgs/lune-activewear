@@ -99,7 +99,7 @@ export function SearchDialog({ open, onClose }: SearchDialogProps) {
                 goToResults();
               }
             }}
-            placeholder="Buscar calzas, petos, colores…"
+            placeholder="Buscar calzas, petos, conjuntos, colores…"
             aria-label="Buscar productos"
             className="min-w-0 flex-1 bg-transparent font-display text-lg tracking-tight outline-none placeholder:text-muted-foreground/70 sm:text-xl"
           />

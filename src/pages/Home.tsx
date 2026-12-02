@@ -51,7 +51,7 @@ export default function Home() {
   useSeo({
     title: "LUNÉ Activewear — Ropa deportiva femenina en Chile | Chillán",
     description:
-      "Calzas, petos, shorts y poleras diseñados en Chillán, Chile. Ropa deportiva femenina con comodidad y estilo. Compra online y coordina tu pedido por WhatsApp.",
+      "Calzas, petos, shorts, poleras, chaquetas y conjuntos diseñados en Chillán, Chile. Ropa deportiva femenina con comodidad y estilo. Compra online y coordina tu pedido por WhatsApp.",
     path: "/",
     jsonLd: faqJsonLd(FAQS),
   });
@@ -135,10 +135,10 @@ export default function Home() {
           <SectionHeading
             eyebrow="Encuentra tu estilo"
             title="Pensado para moverte"
-            description="Cuatro esenciales para armar tu outfit deportivo, solos o combinados."
+            description="Los esenciales para armar tu outfit deportivo, solos o combinados."
           />
 
-          <div className="mt-10 grid grid-cols-2 gap-3 md:mt-14 md:grid-cols-4 md:gap-4">
+          <div className="mt-10 grid grid-cols-2 gap-3 md:mt-14 md:grid-cols-3 md:gap-4">
             {CATEGORIES.map((cat) => (
               <Link
                 key={cat.id}
