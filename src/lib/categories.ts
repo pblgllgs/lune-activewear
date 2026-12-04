@@ -42,6 +42,12 @@ export const CATEGORIES: CategoryInfo[] = [
     blurb: "Sets coordinados para un look completo sin esfuerzo.",
     tint: "bg-accent",
   },
+  {
+    id: "pilates-yoga-barre",
+    label: "Pilates, Yoga y Barré",
+    blurb: "Prendas suaves y versátiles para el movimiento consciente.",
+    tint: "bg-secondary",
+  },
 ];
 
 export function categoryLabel(id: string) {

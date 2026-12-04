@@ -79,6 +79,7 @@ import { ReviewsModeration } from "@/components/admin/ReviewsModeration";
 import { RichTextEditor } from "@/components/admin/RichTextEditor";
 import { SuppliersManager } from "@/components/admin/SuppliersManager";
 import { StockEntryPanel } from "@/components/admin/StockEntryPanel";
+import { NavbarVisibility } from "@/components/admin/NavbarVisibility";
 import { Pagination } from "@/components/ui/pagination";
 import { usePagination } from "@/lib/use-pagination";
 import { deleteFromR2, isUploadConfigured, slugify, uploadToR2 } from "@/lib/upload";
@@ -125,6 +126,7 @@ type Tab =
   | "guias"
   | "comentarios"
   | "contenido"
+  | "visibilidad"
   | "auditoria"
   | "administradores"
   | "ajustes";
@@ -1893,6 +1895,7 @@ const MENU: { tab: Tab; label: string; icon: typeof LayoutDashboard; superOnly?:
   { tab: "guias", label: "Guías", icon: BookOpen },
   { tab: "comentarios", label: "Comentarios", icon: MessageSquare },
   { tab: "contenido", label: "Contenido", icon: ImagePlus },
+  { tab: "visibilidad", label: "Visibilidad", icon: Eye },
   { tab: "auditoria", label: "Auditoría", icon: History },
   { tab: "administradores", label: "Administradores", icon: Shield, superOnly: true },
   { tab: "ajustes", label: "Ajustes", icon: Settings },
@@ -2378,31 +2381,33 @@ export default function Admin() {
             <h1 className="font-display text-3xl font-medium tracking-tight">
               {tab === "contenido"
                 ? "Contenido del sitio"
-                : tab === "comentarios"
-                  ? "Comentarios"
-                  : tab === "inventario"
-                    ? "Inventario"
-                    : tab === "proveedores"
-                      ? "Proveedores"
-                      : tab === "clientes"
-                        ? "Clientes"
-                        : tab === "ordenes"
-                          ? "Órdenes de compra"
-                          : tab === "ventas"
-                            ? "Ventas"
-                            : tab === "cupones"
-                              ? "Cupones"
-                              : tab === "promociones"
-                                ? "Promociones"
-                              : tab === "guias"
-                              ? "Guías"
-                              : tab === "auditoria"
-                                ? "Auditoría"
-                                : tab === "administradores"
-                                  ? "Administradores"
-                                  : tab === "ajustes"
-                                    ? "Ajustes"
-                                    : "Catálogo"}
+                : tab === "visibilidad"
+                  ? "Visibilidad"
+                  : tab === "comentarios"
+                    ? "Comentarios"
+                    : tab === "inventario"
+                      ? "Inventario"
+                      : tab === "proveedores"
+                        ? "Proveedores"
+                        : tab === "clientes"
+                          ? "Clientes"
+                          : tab === "ordenes"
+                            ? "Órdenes de compra"
+                            : tab === "ventas"
+                              ? "Ventas"
+                              : tab === "cupones"
+                                ? "Cupones"
+                                : tab === "promociones"
+                                  ? "Promociones"
+                                  : tab === "guias"
+                                    ? "Guías"
+                                    : tab === "auditoria"
+                                      ? "Auditoría"
+                                      : tab === "administradores"
+                                        ? "Administradores"
+                                        : tab === "ajustes"
+                                          ? "Ajustes"
+                                          : "Catálogo"}
             </h1>
           </div>
           {firebaseAuth.currentUser?.email && (
@@ -2860,6 +2865,7 @@ export default function Admin() {
 
         {tab === "comentarios" && <ReviewsModeration />}
         {tab === "contenido" && <ContentManager />}
+        {tab === "visibilidad" && <NavbarVisibility />}
         {tab === "auditoria" && <AuditLogPanel />}
         {tab === "administradores" && isSuperAdmin && (
           <AdminsManager actorEmail={authEmail ?? ""} />

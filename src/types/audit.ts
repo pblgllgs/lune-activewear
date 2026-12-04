@@ -40,6 +40,7 @@ export type AuditAction =
   | "settings.magicLink"
   | "settings.whatsapp"
   | "settings.maintenance"
+  | "settings.navbar"
   | "settings.content"
   | "settings.admins"
   | "settings.promotion";

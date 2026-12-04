@@ -63,6 +63,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "settings.magicLink": "Enlace mágico",
   "settings.whatsapp": "WhatsApp actualizado",
   "settings.maintenance": "Modo mantenimiento",
+  "settings.navbar": "Secciones del navbar",
   "settings.content": "Contenido actualizado",
   "settings.admins": "Administradores actualizados",
   "settings.promotion": "Promoción global actualizada",

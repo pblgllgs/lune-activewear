@@ -342,7 +342,7 @@ export function ContentManager() {
       }
       const finalSlides = heroSlides.length ? heroSlides : DEFAULT_HERO_SLIDES;
 
-      const payload: Omit<SiteContent, "maintenanceMode"> = {
+      const payload: Omit<SiteContent, "maintenanceMode" | "navbarVisibility"> = {
         heroImage: finalSlides[0].url,
         heroImages: finalSlides.map((slide) => slide.url),
         heroSlides: finalSlides,

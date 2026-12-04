@@ -1,21 +1,31 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { LogOut, Menu, Heart, Search, ShoppingBag, UserRound, X } from "lucide-react";
+import { LogOut, Menu, Heart, Search, ShoppingBag, UserRound, X, Eye, EyeOff } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { isAdminEmail } from "@/lib/admin";
+import { subscribeAdminAccess } from "@/lib/admin-access";
 import { useCart } from "@/context/CartContext";
 import { useWishlist } from "@/context/WishlistContext";
 import { CATEGORIES } from "@/lib/categories";
-import { getSiteContent } from "@/lib/site-content";
+import {
+  DEFAULT_NAVBAR_VISIBILITY,
+  NAVBAR_SECTIONS,
+  isNavbarSectionVisible,
+  type NavbarVisibility,
+} from "@/lib/navbar";
+import { getSiteContent, subscribeNavbarVisibility } from "@/lib/site-content";
 import { SearchDialog } from "@/components/shop/SearchDialog";
 
-const baseLinks = [
-  { label: "Inicio", to: "/" },
-  { label: "Tienda", to: "/tienda" },
-  { label: "Guías", to: "/guias" },
-  { label: "Nosotros", to: "/nosotros" },
-  { label: "Contacto", to: "/#contacto" },
-];
+const baseLinks = NAVBAR_SECTIONS;
+
+/** Ojo de visibilidad: solo se renderiza para administradores. */
+function SectionVisibilityIcon({ visible }: { visible: boolean }) {
+  return visible ? (
+    <Eye className="h-3 w-3 text-emerald-600" aria-hidden="true" />
+  ) : (
+    <EyeOff className="h-3 w-3 text-muted-foreground/60" aria-hidden="true" />
+  );
+}
 
 function Wordmark() {
   return (
@@ -35,14 +45,30 @@ export function Navbar() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [guidesEnabled, setGuidesEnabled] = useState(false);
+  const [navbarVisibility, setNavbarVisibility] =
+    useState<NavbarVisibility>(DEFAULT_NAVBAR_VISIBILITY);
+  const [managedAdmin, setManagedAdmin] = useState(false);
   const { user, displayName, signOutUser } = useAuth();
   const { count, openCart } = useCart();
   const { count: wishlistCount } = useWishlist();
   const location = useLocation();
   const nameLabel = displayName.trim().split(/\s+/)[0] ?? "";
   const accountLabel = nameLabel || user?.email?.trim() || "";
-  const isAdmin = isAdminEmail(user?.email);
-  const links = guidesEnabled || isAdmin ? baseLinks : baseLinks.filter((link) => link.to !== "/guias");
+  const isAdmin = isAdminEmail(user?.email) || managedAdmin;
+  /** El admin siempre ve todas las secciones; el público solo las visibles. */
+  const sectionVisible = (id: string) =>
+    isAdmin || isNavbarSectionVisible(navbarVisibility, id);
+  const links = baseLinks.filter((link) =>
+    link.id === "guias"
+      ? isAdmin || (guidesEnabled && sectionVisible(link.id))
+      : sectionVisible(link.id)
+  );
+  const visibleCategories = CATEGORIES.filter((cat) => sectionVisible(cat.id));
+  /** Visibilidad real para el público (incluye el interruptor propio de Guías). */
+  const isSectionPubliclyVisible = (id: string) =>
+    id === "guias"
+      ? guidesEnabled && isNavbarSectionVisible(navbarVisibility, id)
+      : isNavbarSectionVisible(navbarVisibility, id);
 
   useEffect(() => {
     setOpen(false);
@@ -50,16 +76,41 @@ export function Navbar() {
     setAccountMenuOpen(false);
   }, [location.pathname, location.hash]);
 
+  // Un admin gestionado (no solo el super admin) también ve todas las secciones.
+  useEffect(() => {
+    const email = user?.email;
+    if (!email) {
+      setManagedAdmin(false);
+      return;
+    }
+    let active = true;
+    const unsubscribe = subscribeAdminAccess((access) => {
+      if (!active) return;
+      setManagedAdmin(
+        isAdminEmail(email, { active: access.emails, disabled: access.disabledEmails })
+      );
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [user?.email]);
+
   useEffect(() => {
     let active = true;
     getSiteContent()
       .then((content) => {
         if (!active) return;
         setGuidesEnabled(content.guidesEnabled === true);
+        setNavbarVisibility(content.navbarVisibility);
       })
       .catch(() => {});
+    const unsubscribe = subscribeNavbarVisibility((visibility) => {
+      if (active) setNavbarVisibility(visibility);
+    });
     return () => {
       active = false;
+      unsubscribe();
     };
   }, []);
 
@@ -67,18 +118,37 @@ export function Navbar() {
     <>
       <header className="sticky top-0 z-50 border-b border-border/70 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
       <div className="container relative flex h-20 items-center justify-between">
-        {/* Navegación escritorio / hamburguesa móvil/tablet */}
-        <nav className="hidden items-center gap-7 lg:flex">
-          {links.map((link) => (
-            <Link
-              key={link.label}
-              to={link.to}
-              className="text-[11px] uppercase tracking-wider2 text-foreground/80 transition hover:text-primary"
-            >
-              {link.label}
-            </Link>
-          ))}
-        </nav>
+        {/* Escritorio: logo a la izquierda y navegación a continuación */}
+        <div className="hidden items-center gap-8 lg:flex">
+          <Wordmark />
+          <nav className="flex items-center gap-5 xl:gap-7" aria-label="Navegación principal">
+            {links.map((link) => {
+              const publiclyVisible = isSectionPubliclyVisible(link.id);
+              return (
+                <Link
+                  key={link.label}
+                  to={link.to}
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap text-[11px] uppercase tracking-wider2 text-foreground/80 transition hover:text-primary"
+                  aria-label={
+                    isAdmin
+                      ? `${link.label} — ${publiclyVisible ? "visible" : "oculta"} para el público`
+                      : undefined
+                  }
+                  title={
+                    isAdmin
+                      ? publiclyVisible
+                        ? "Visible para el público"
+                        : "Oculta para el público"
+                      : undefined
+                  }
+                >
+                  {link.label}
+                  {isAdmin && <SectionVisibilityIcon visible={publiclyVisible} />}
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
 
         <button
           type="button"
@@ -90,7 +160,8 @@ export function Navbar() {
           {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </button>
 
-        <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
+        {/* Móvil/tablet: logo centrado */}
+        <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 lg:hidden">
           <Wordmark />
         </div>
 
@@ -206,31 +277,63 @@ export function Navbar() {
       {open && (
         <div className="border-t border-border bg-background lg:hidden">
           <div className="container flex flex-col gap-1 py-5">
-            {links.map((link) => (
-              <Link
-                key={link.label}
-                to={link.to}
-                onClick={() => setOpen(false)}
-                className="rounded-md px-2 py-2.5 font-display text-lg tracking-wide transition hover:bg-secondary"
-              >
-                {link.label}
-              </Link>
-            ))}
+            {links.map((link) => {
+              const publiclyVisible = isSectionPubliclyVisible(link.id);
+              return (
+                <Link
+                  key={link.label}
+                  to={link.to}
+                  onClick={() => setOpen(false)}
+                  className="inline-flex items-center gap-2 rounded-md px-2 py-2.5 font-display text-lg tracking-wide transition hover:bg-secondary"
+                  aria-label={
+                    isAdmin
+                      ? `${link.label} — ${publiclyVisible ? "visible" : "oculta"} para el público`
+                      : undefined
+                  }
+                  title={
+                    isAdmin
+                      ? publiclyVisible
+                        ? "Visible para el público"
+                        : "Oculta para el público"
+                      : undefined
+                  }
+                >
+                  {link.label}
+                  {isAdmin && <SectionVisibilityIcon visible={publiclyVisible} />}
+                </Link>
+              );
+            })}
 
             <p className="mt-4 px-2 text-[10px] uppercase tracking-brand text-muted-foreground">
               Categorías
             </p>
             <div className="mt-1 grid grid-cols-2 gap-2">
-              {CATEGORIES.map((cat) => (
-                <Link
-                  key={cat.id}
-                  to={`/categoria/${cat.id}`}
-                  onClick={() => setOpen(false)}
-                  className="rounded-md bg-secondary px-3 py-2 text-xs uppercase tracking-wider2"
-                >
-                  {cat.label}
-                </Link>
-              ))}
+              {visibleCategories.map((cat) => {
+                const publiclyVisible = isSectionPubliclyVisible(cat.id);
+                return (
+                  <Link
+                    key={cat.id}
+                    to={`/categoria/${cat.id}`}
+                    onClick={() => setOpen(false)}
+                    className="inline-flex items-center justify-between gap-1.5 rounded-md bg-secondary px-3 py-2 text-xs uppercase tracking-wider2"
+                    aria-label={
+                      isAdmin
+                        ? `${cat.label} — ${publiclyVisible ? "visible" : "oculta"} para el público`
+                        : undefined
+                    }
+                    title={
+                      isAdmin
+                        ? publiclyVisible
+                          ? "Visible para el público"
+                          : "Oculta para el público"
+                        : undefined
+                    }
+                  >
+                    {cat.label}
+                    {isAdmin && <SectionVisibilityIcon visible={publiclyVisible} />}
+                  </Link>
+                );
+              })}
             </div>
 
             <Link

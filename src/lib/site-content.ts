@@ -2,6 +2,11 @@ import { doc, getDoc, onSnapshot, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { logAudit } from "@/lib/audit";
 import { DEFAULT_WHATSAPP_NUMBER, normalizeWhatsAppNumber, setWhatsAppNumber } from "@/lib/contact";
+import {
+  DEFAULT_NAVBAR_VISIBILITY,
+  NAVBAR_SECTIONS,
+  type NavbarVisibility,
+} from "@/lib/navbar";
 
 export type HeroSlideFit = "cover" | "contain";
 export type HeroSlidePosition = "center" | "top" | "bottom";
@@ -25,6 +30,11 @@ export interface SiteContent {
   aboutImageTwo: string;
   /** Muestra u oculta el enlace "Guías" en el navbar público. */
   guidesEnabled: boolean;
+  /**
+   * Visibilidad pública de cada sección del navbar, por id de `NAVBAR_SECTIONS`.
+   * El admin siempre ve todas las secciones.
+   */
+  navbarVisibility: NavbarVisibility;
   /** Número de WhatsApp (solo dígitos, para wa.me). */
   whatsappNumber: string;
   /**
@@ -76,6 +86,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     "https://images.pexels.com/photos/4498157/pexels-photo-4498157.jpeg?auto=compress&cs=tinysrgb&w=1000"
   ),
   guidesEnabled: true,
+  navbarVisibility: DEFAULT_NAVBAR_VISIBILITY,
   whatsappNumber: DEFAULT_WHATSAPP_NUMBER,
   maintenanceMode: false,
 };
@@ -93,6 +104,21 @@ const imageList = (value: unknown): string[] => {
 const isFit = (value: unknown): value is HeroSlideFit => value === "cover" || value === "contain";
 const isPosition = (value: unknown): value is HeroSlidePosition =>
   value === "center" || value === "top" || value === "bottom";
+
+/**
+ * Normaliza la visibilidad del navbar: las secciones conocidas sin valor
+ * guardado quedan visibles y los ids desconocidos se descartan.
+ */
+const navbarVisibility = (value: unknown): NavbarVisibility => {
+  const result: NavbarVisibility = { ...DEFAULT_NAVBAR_VISIBILITY };
+  if (!value || typeof value !== "object") return result;
+  const record = value as Record<string, unknown>;
+  for (const section of NAVBAR_SECTIONS) {
+    const stored = record[section.id];
+    if (typeof stored === "boolean") result[section.id] = stored;
+  }
+  return result;
+};
 
 const slideList = (value: unknown): HeroSlide[] => {
   if (!Array.isArray(value)) return [];
@@ -146,6 +172,7 @@ export async function getSiteContent(): Promise<SiteContent> {
       aboutImageOne: text(data.aboutImageOne, DEFAULT_SITE_CONTENT.aboutImageOne),
       aboutImageTwo: text(data.aboutImageTwo, DEFAULT_SITE_CONTENT.aboutImageTwo),
       guidesEnabled: typeof data.guidesEnabled === "boolean" ? data.guidesEnabled : true,
+      navbarVisibility: navbarVisibility(data.navbarVisibility),
       whatsappNumber,
       maintenanceMode: data.maintenanceMode === true,
       updatedAt: data.updatedAt ? String(data.updatedAt) : undefined,
@@ -179,6 +206,50 @@ export async function saveMaintenanceMode(enabled: boolean): Promise<void> {
       : "Desactivó el modo mantenimiento de la web.",
     changes: { maintenanceMode: { after: enabled } },
   });
+}
+
+/** Guarda qué secciones del navbar son visibles para el público. */
+export async function saveNavbarVisibility(visibility: NavbarVisibility): Promise<void> {
+  const normalized = navbarVisibility(visibility);
+  await setDoc(
+    siteDoc(),
+    { navbarVisibility: normalized, updatedAt: new Date().toISOString() },
+    { merge: true }
+  );
+  const hidden = NAVBAR_SECTIONS.filter((section) => !normalized[section.id]).map(
+    (section) => section.label
+  );
+  void logAudit({
+    action: "settings.navbar",
+    entity: "settings",
+    entityId: "site",
+    entityLabel: "Secciones del navbar",
+    summary: hidden.length
+      ? `Ocultó secciones del navbar: ${hidden.join(", ")}.`
+      : "Mostró todas las secciones del navbar.",
+    changes: { navbarVisibility: { after: normalized } },
+  });
+}
+
+/**
+ * Escucha la visibilidad del navbar en tiempo real para que los cambios del
+ * admin se reflejen sin recargar. Si falla, se muestran todas las secciones.
+ */
+export function subscribeNavbarVisibility(
+  onChange: (visibility: NavbarVisibility) => void
+): () => void {
+  if (!db) {
+    onChange(DEFAULT_NAVBAR_VISIBILITY);
+    return () => {};
+  }
+  return onSnapshot(
+    siteDoc(),
+    (snap) => onChange(navbarVisibility(snap.data()?.navbarVisibility)),
+    (error) => {
+      console.warn("No se pudo leer la visibilidad del navbar; se muestran todas.", error);
+      onChange(DEFAULT_NAVBAR_VISIBILITY);
+    }
+  );
 }
 
 /**

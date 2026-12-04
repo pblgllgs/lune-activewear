@@ -83,12 +83,12 @@ export default function Shop() {
       ? `Búsqueda: “${searchQuery}” — Tienda | LUNÉ Activewear`
       : category
         ? `${category.label} — Tienda | LUNÉ Activewear`
-        : "Tienda — Calzas, petos, shorts, poleras, chaquetas y conjuntos | LUNÉ Activewear",
+        : "Tienda — Calzas, petos, shorts, poleras, chaquetas, conjuntos y pilates | LUNÉ Activewear",
     description: searchQuery
       ? `Resultados de búsqueda para “${searchQuery}” en LUNÉ Activewear.`
       : category
         ? `${category.blurb} Descubre nuestra colección de ${category.label.toLowerCase()} LUNÉ Activewear, diseñada en Chillán, Chile, con envíos a todo el país.`
-        : "Explora calzas, petos, shorts, poleras, chaquetas y conjuntos LUNÉ Activewear. Ropa deportiva femenina diseñada en Chillán, Chile, con envíos a todo el país y compra por WhatsApp.",
+        : "Explora calzas, petos, shorts, poleras, chaquetas, conjuntos y prendas para pilates, yoga y barré LUNÉ Activewear. Ropa deportiva femenina diseñada en Chillán, Chile, con envíos a todo el país y compra por WhatsApp.",
     path: seoPath,
     noindex: Boolean(searchQuery) || invalidCategory,
     jsonLd:
@@ -108,7 +108,7 @@ export default function Shop() {
         : collectionPageJsonLd({
             name: "Tienda LUNÉ Activewear",
             description:
-              "Colección de ropa deportiva femenina LUNÉ Activewear: calzas, petos, shorts, poleras, chaquetas y conjuntos.",
+              "Colección de ropa deportiva femenina LUNÉ Activewear: calzas, petos, shorts, poleras, chaquetas, conjuntos y prendas para pilates, yoga y barré.",
             path: "/tienda",
           }),
   });
@@ -257,7 +257,7 @@ export default function Shop() {
             ? "La categoría que buscas no existe o cambió de nombre. Revisa toda la colección."
             : category
               ? `${category.blurb} Prendas LUNÉ Activewear diseñadas en Chillán, Chile, con envíos a todo el país y compra por WhatsApp.`
-              : "Calzas, petos, shorts, poleras, chaquetas y conjuntos pensados para moverte con comodidad y estilo. Elige tus favoritas y armá tu outfit Luné."}
+              : "Calzas, petos, shorts, poleras, chaquetas, conjuntos y prendas para pilates, yoga y barré pensados para moverte con comodidad y estilo. Elige tus favoritas y armá tu outfit Luné."}
         </p>
       </header>
 
