@@ -19,7 +19,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Pagination } from "@/components/ui/pagination";
 import { Switch } from "@/components/ui/switch";
+import { usePagination } from "@/lib/use-pagination";
 import { cn } from "@/lib/utils";
 
 interface AdminsManagerProps {
@@ -73,6 +75,8 @@ export function AdminsManager({ actorEmail }: AdminsManagerProps) {
     const unique = new Set<string>([...legacyEmails, ...managedAdmins.map((a) => a.email)]);
     return Array.from(unique).sort((a, b) => a.localeCompare(b));
   }, [legacyEmails, managedAdmins]);
+
+  const pagination = usePagination(allEmails, { pageSize: 10 });
 
   const canAdd = useMemo(() => {
     const email = normalizeEmail(draft);
@@ -264,7 +268,7 @@ export function AdminsManager({ actorEmail }: AdminsManagerProps) {
               </div>
             ) : (
               <ul className="divide-y rounded-lg border">
-                {allEmails.map((email) => {
+                {pagination.pageItems.map((email) => {
                   const managed = managedByEmail.get(email);
                   const isLegacy = legacyEmails.includes(email);
                   const isActive = managed ? managed.active : isLegacy;
@@ -349,6 +353,17 @@ export function AdminsManager({ actorEmail }: AdminsManagerProps) {
                 })}
               </ul>
             )}
+
+            <Pagination
+              page={pagination.page}
+              pageSize={pagination.pageSize}
+              total={pagination.total}
+              totalPages={pagination.totalPages}
+              onPageChange={pagination.setPage}
+              onPageSizeChange={pagination.setPageSize}
+              pageSizeOptions={[10, 25, 50]}
+              itemLabel="administradores"
+            />
           </div>
         </CardContent>
       </Card>

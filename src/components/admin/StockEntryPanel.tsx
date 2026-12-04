@@ -23,6 +23,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Pagination } from "@/components/ui/pagination";
+import { usePagination } from "@/lib/use-pagination";
 import type { Product } from "@/types/product";
 import type { Supplier } from "@/types/supplier";
 import type { SupplierPurchase, SupplierPurchaseItem } from "@/types/supplier-purchase";
@@ -286,6 +288,11 @@ export function StockEntryPanel({
   const drafts = entries.filter((entry) => entry.status === "draft");
   const received = entries.filter((entry) => entry.status === "received");
   const active = drafts.find((entry) => entry.id === activeId) ?? null;
+
+  const receivedPagination = usePagination(received, {
+    pageSize: 10,
+    resetKey: supplierId,
+  });
 
   useEffect(() => {
     if (!supplierId) return;
@@ -905,7 +912,7 @@ export function StockEntryPanel({
                   Ingresos finalizados
                 </p>
                 <div className="mt-2 space-y-1.5">
-                  {received.slice(0, 8).map((entry) => {
+                  {receivedPagination.pageItems.map((entry) => {
                     const expanded = expandedIds.has(entry.id);
                     const units = purchaseUnits(entry);
                     return (
@@ -966,6 +973,17 @@ export function StockEntryPanel({
                     );
                   })}
                 </div>
+                <Pagination
+                  page={receivedPagination.page}
+                  pageSize={receivedPagination.pageSize}
+                  total={receivedPagination.total}
+                  totalPages={receivedPagination.totalPages}
+                  onPageChange={receivedPagination.setPage}
+                  onPageSizeChange={receivedPagination.setPageSize}
+                  pageSizeOptions={[10, 25, 50]}
+                  itemLabel="ingresos"
+                  className="mt-3"
+                />
               </div>
             )}
           </div>

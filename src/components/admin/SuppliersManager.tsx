@@ -130,7 +130,7 @@ export function SuppliersManager({ products }: { products: Product[] }) {
 
   const supplierPagination = usePagination(suppliers, { pageSize: 10 });
   const selectorPagination = usePagination(filteredProducts, {
-    pageSize: 12,
+    pageSize: 10,
     resetKey: query,
   });
 
@@ -139,7 +139,7 @@ export function SuppliersManager({ products }: { products: Product[] }) {
     [suppliers, expandedId]
   );
   const expandedPagination = usePagination(expandedSupplier?.productIds ?? [], {
-    pageSize: 6,
+    pageSize: 10,
     resetKey: expandedId,
   });
 
@@ -544,7 +544,7 @@ export function SuppliersManager({ products }: { products: Product[] }) {
                           totalPages={expandedPagination.totalPages}
                           onPageChange={expandedPagination.setPage}
                           onPageSizeChange={expandedPagination.setPageSize}
-                          pageSizeOptions={[6, 12, 24]}
+                          pageSizeOptions={[10, 25, 50]}
                           itemLabel="productos"
                           className="mt-3"
                         />
@@ -742,7 +742,7 @@ export function SuppliersManager({ products }: { products: Product[] }) {
                       totalPages={selectorPagination.totalPages}
                       onPageChange={selectorPagination.setPage}
                       onPageSizeChange={selectorPagination.setPageSize}
-                      pageSizeOptions={[12, 24, 48]}
+                      pageSizeOptions={[10, 25, 50]}
                       itemLabel="productos"
                       className="mt-2"
                     />

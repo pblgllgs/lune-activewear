@@ -325,7 +325,7 @@ export function AuditLogPanel() {
   }, [logs, search, action, entity, role, period]);
 
   const pagination = usePagination(filtered, {
-    pageSize: 15,
+    pageSize: 10,
     resetKey: `${search}|${action}|${entity}|${role}|${period}`,
   });
 
@@ -550,7 +550,7 @@ export function AuditLogPanel() {
             totalPages={pagination.totalPages}
             onPageChange={pagination.setPage}
             onPageSizeChange={pagination.setPageSize}
-            pageSizeOptions={[10, 15, 25, 50]}
+            pageSizeOptions={[10, 25, 50]}
             itemLabel="acciones"
           />
         </CardContent>

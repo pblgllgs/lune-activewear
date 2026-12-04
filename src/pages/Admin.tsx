@@ -136,6 +136,9 @@ type Tab =
   { label: "Cadera", min: "hipMin", max: "hipMax" },
 ] as const;
 
+/** Cantidades disponibles en el selector de productos por página del admin. */
+const PRODUCT_PAGE_SIZES = [8, 12, 16];
+
 /* ------------------------------ Stock por talla ------------------------------ */
 
 // El stock de productos se gestiona exclusivamente mediante ingresos de stock.
@@ -1970,7 +1973,10 @@ export default function Admin() {
     : null;
 
   const visibleMenu = useMemo(
-    () => MENU.filter((item) => !item.superOnly || isSuperAdmin),
+    () =>
+      MENU.filter((item) => !item.superOnly || isSuperAdmin).sort((a, b) =>
+        a.label.localeCompare(b.label, "es", { sensitivity: "base" })
+      ),
     [isSuperAdmin]
   );
   const rawTab = searchParams.get("tab");
@@ -2121,7 +2127,7 @@ export default function Admin() {
   }, [products, productCategory, productSize, productColor]);
 
   const productPagination = usePagination(filteredProducts, {
-    pageSize: 10,
+    pageSize: 12,
     resetKey: `${productCategory}|${productSize}|${productColor}`,
   });
 
@@ -2356,7 +2362,7 @@ export default function Admin() {
                   setProductSupplierId(undefined);
                 }}
               >
-                <item.icon className="mr-2 h-4 w-4" />
+                <item.icon className="mr-2 h-4 w-4 shrink-0" />
                 {item.label}
                 {item.tab === "productos" && catalogProducts.length > 0 && (
                   <span className="ml-auto text-xs text-muted-foreground">
@@ -2612,14 +2618,39 @@ export default function Admin() {
                     {catalogProducts.length}{" "}
                     {catalogProducts.length === 1 ? "producto" : "productos"} en el catálogo.
                   </p>
-                  <Button
-                    onClick={() => {
-                      setEditing(null);
-                      setCreatingProduct(true);
-                    }}
-                  >
-                    <Plus className="h-4 w-4" /> Crear producto
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[10px] uppercase tracking-wider2 text-muted-foreground">
+                        Por página
+                      </span>
+                      <Select
+                        value={String(productPagination.pageSize)}
+                        onValueChange={(value) => productPagination.setPageSize(Number(value))}
+                      >
+                        <SelectTrigger
+                          className="h-8 w-[4.5rem] text-xs"
+                          aria-label="Productos por página"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {PRODUCT_PAGE_SIZES.map((size) => (
+                            <SelectItem key={size} value={String(size)}>
+                              {size}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <Button
+                      onClick={() => {
+                        setEditing(null);
+                        setCreatingProduct(true);
+                      }}
+                    >
+                      <Plus className="h-4 w-4" /> Crear producto
+                    </Button>
+                  </div>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-[1fr_1fr_1fr_auto]">
                   <Select value={productCategory} onValueChange={setProductCategory}>
@@ -2853,6 +2884,7 @@ export default function Admin() {
                       totalPages={productPagination.totalPages}
                       onPageChange={productPagination.setPage}
                       onPageSizeChange={productPagination.setPageSize}
+                      pageSizeOptions={PRODUCT_PAGE_SIZES}
                       itemLabel="productos"
                       className="pt-1"
                     />

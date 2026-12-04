@@ -324,7 +324,10 @@ export function SupplierPurchases({
     [supplier.productIds, productById]
   );
 
-  const purchasePagination = usePagination(purchases, { pageSize: 5 });
+  const purchasePagination = usePagination(purchases, {
+    pageSize: 10,
+    resetKey: supplier.id,
+  });
 
   const totalFormUnits = form.items.reduce((total, item) => total + itemUnits(item), 0);
 
@@ -1032,7 +1035,7 @@ export function SupplierPurchases({
             totalPages={purchasePagination.totalPages}
             onPageChange={purchasePagination.setPage}
             onPageSizeChange={purchasePagination.setPageSize}
-            pageSizeOptions={[5, 10, 20]}
+            pageSizeOptions={[10, 25, 50]}
             itemLabel="compras"
           />
         </div>
